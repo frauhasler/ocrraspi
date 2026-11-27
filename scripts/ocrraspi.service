@@ -1,0 +1,15 @@
+[Unit]
+Description=ocrraspi OCR service (Raspberry Pi + Coral TPU)
+After=network.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/opt/ocrraspi
+ExecStart=/opt/ocrraspi/.venv/bin/uvicorn ocr_service.api:app --host 0.0.0.0 --port 8000
+Restart=on-failure
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
