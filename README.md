@@ -27,9 +27,36 @@ If no TPU or model is available, the service automatically falls back to classic
 ## Requirements
 
 - Raspberry Pi 4 or 5, Raspberry Pi OS (64-bit recommended)
-- USB Google Coral (Edge TPU runtime: `libedgetpu1-std`)
+- USB Google Coral
 - Tesseract incl. German: `tesseract-ocr tesseract-ocr-deu`
 - Python 3.9+
+
+## Edge TPU runtime (libedgetpu) from source
+
+The Debian package `libedgetpu1-std` is **no longer available** in the Coral apt
+repository. `scripts/install.sh` therefore builds `libedgetpu` from the upstream
+GitHub repository (`https://github.com/google-coral/libedgetpu`):
+
+- Clones the latest source into `~/src/libedgetpu`.
+- Builds it for the local platform (Raspberry Pi 4, aarch64):
+  - With **docker** present: official containerized build (`make`).
+  - Without docker: **native cmake build** on the Pi (needs
+    `flatbuffers-compiler`, `libflatbuffers-dev`, `libusb-1.0-0-dev`).
+- Installs the built library into the **user home directory**
+  (`~/.local/lib`, `~/.local/include`) - no system-wide install.
+- Copies the USB Coral **udev rule** (`udev/99-edgetpu-accelerator.rules`) so the
+  service user can access the accelerator.
+- `scripts/ocrraspi.service` sets `Environment=LD_LIBRARY_PATH=/home/pi/.local/lib`
+  so the service always finds the library.
+
+Re-run safe: re-running the installer skips clone/build unless `FORCE=1` is set.
+
+Verify the runtime manually:
+
+```bash
+export LD_LIBRARY_PATH=$HOME/.local/lib
+python3 -c "from pycoral.adapters import common; print('edge tpu runtime ok')"
+```
 
 ## Quick start (on the Pi)
 
@@ -40,7 +67,8 @@ chmod +x scripts/install.sh
 ./scripts/install.sh
 ```
 
-The installer sets up system packages, a virtualenv, and a systemd service
+The installer sets up system packages, builds libedgetpu from source into your
+home directory, creates a virtualenv, and installs a systemd service
 (`ocrraspi.service`, auto-start on boot, restart on failure).
 
 ## Usage

@@ -6,6 +6,8 @@ After=network.target
 Type=simple
 User=pi
 WorkingDirectory=/opt/ocrraspi
+# libedgetpu is built from source and installed into the user's home (issue #9)
+Environment=LD_LIBRARY_PATH=/home/pi/.local/lib
 ExecStart=/opt/ocrraspi/.venv/bin/uvicorn ocr_service.api:app --host 0.0.0.0 --port 8000
 Restart=on-failure
 RestartSec=3
