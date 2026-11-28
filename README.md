@@ -38,10 +38,14 @@ repository. `scripts/install.sh` therefore builds `libedgetpu` from the upstream
 GitHub repository (`https://github.com/google-coral/libedgetpu`):
 
 - Clones the latest source into `~/src/libedgetpu`.
+- **Bazel is required** by the upstream build. The installer therefore downloads
+  **bazelisk** (arm64) automatically into `~/.local/bin/bazel`; bazelisk fetches
+  exactly the Bazel version pinned in the repository's `.bazelversion`.
 - Builds it for the local platform (Raspberry Pi 4, aarch64):
   - With **docker** present: official containerized build (`make`).
-  - Without docker: **native cmake build** on the Pi (needs
-    `flatbuffers-compiler`, `libflatbuffers-dev`, `libusb-1.0-0-dev`).
+  - Without docker: **native Bazel build** (`bazel build -c opt //edgetpu/native/...`),
+    with a cmake fallback if Bazel fails (needs `flatbuffers-compiler`,
+    `libflatbuffers-dev`, `libusb-1.0-0-dev`).
 - Installs the built library into the **user home directory**
   (`~/.local/lib`, `~/.local/include`) - no system-wide install.
 - Copies the USB Coral **udev rule** (`udev/99-edgetpu-accelerator.rules`) so the
@@ -67,9 +71,9 @@ chmod +x scripts/install.sh
 ./scripts/install.sh
 ```
 
-The installer sets up system packages, builds libedgetpu from source into your
-home directory, creates a virtualenv, and installs a systemd service
-(`ocrraspi.service`, auto-start on boot, restart on failure).
+The installer sets up system packages, installs bazelisk, builds libedgetpu from
+source into your home directory, creates a virtualenv, and installs a systemd
+service (`ocrraspi.service`, auto-start on boot, restart on failure).
 
 ## Usage
 
