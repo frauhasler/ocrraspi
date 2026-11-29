@@ -89,6 +89,12 @@ build_edgetpu() {
   # so drop the -fuse-ld=gold pin (small, idempotent sed patch).
   sed -i 's/-fuse-ld=gold //' "$EDGETPU_SRC/makefile_build/Makefile"
 
+  # bookworm's abseil (20220623) no longer ships libabsl_flags - it was split
+  # into libabsl_flags_parse/config/commandlineflag/... (all present, .a and .so).
+  # Map the old -labsl_flags link flag to the new set. The trailing space in the
+  # pattern ensures -labsl_flags_internal etc. are not touched.
+  sed -i 's/-labsl_flags /-labsl_flags_parse -labsl_flags_config -labsl_flags_commandlineflag -labsl_flags_commandlineflag_internal -labsl_flags_private_handle_accessor -labsl_flags_program_name -labsl_flags_usage -labsl_flags_usage_internal /' "$EDGETPU_SRC/makefile_build/Makefile"
+
   echo "-- building natively via makefile_build (no Bazel, no docker)"
   # GCC 12 (bookworm) no longer provides transitive standard-library includes the
   # 2021-era libedgetpu sources relied on (size_t from <cstddef>, uint32_t from
