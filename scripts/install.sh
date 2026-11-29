@@ -8,8 +8,13 @@ EDGETPU_HOME="$HOME/.local"           # libedgetpu install prefix (user home, no
 EDGETPU_SRC="$HOME/src/libedgetpu"    # source checkout location
 EDGETPU_REPO="https://github.com/google-coral/libedgetpu.git"
 BAZELISK_URL="https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-arm64"
+# libedgetpu is a WORKSPACE-based, unmaintained repo: it does NOT build with
+# current Bazel (native rules removed, bzlmod default). Bazel 6.5.0 is the
+# last major version that parses these legacy WORKSPACE/BUILD files (issue #13).
+PIN_BAZEL_VERSION="6.5.0"
 SRC_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 FORCE="${FORCE:-0}"
+USE_DOCKER="${USE_DOCKER:-0}"
 
 echo "== ocrraspi installer =="
 
@@ -28,8 +33,7 @@ install_bazelisk() {
   echo "-- downloading bazelisk (arm64) ..."
   curl -fsSL "$BAZELISK_URL" -o "$HOME/.local/bin/bazel"
   chmod +x "$HOME/.local/bin/bazel"
-  export PATH="$HOME/.local/bin:$PATH"
-  echo "-- bazelisk installed: $(bazel version 2>/dev/null | head -n2 | tr '\n' ' ')"
+  echo "-- bazelisk installed: $(PATH="$HOME/.local/bin:$PATH" bazel version 2>/dev/null | head -n2 | tr '\n' ' ')"
 }
 install_bazelisk
 
@@ -53,61 +57,44 @@ build_edgetpu() {
   fi
 
   export PATH="$HOME/.local/bin:$PATH"
+  # pin the Bazel version the legacy WORKSPACE build needs (issue #13)
+  export USE_BAZEL_VERSION="$PIN_BAZEL_VERSION"
+  echo "-- using pinned Bazel: $(bazel --version 2>/dev/null || echo 'bazelisk will fetch ' \$PIN_BAZEL_VERSION)"
 
-  if command -v docker >/dev/null 2>&1; then
-    # Official build path: containerized build for the local platform.
-    echo "-- building via docker (official libedgetpu build)"
-    ( cd "$EDGETPU_SRC" && make )
-    OUT_LIB=$(find "$EDGETPU_SRC/out" -name 'libedgetpu.so*' -type f | head -n1 || true)
-    if [ -z "$OUT_LIB" ]; then
-      echo "ERROR: docker build produced no libedgetpu.so; inspect $EDGETPU_SRC/out" >&2
-      exit 1
-    fi
-    cp -v "$OUT_LIB" "$EDGETPU_HOME/lib/"
+  # Build strategy (issue #13): the upstream Makefile defaults to --cpu=k8 (x86-64)!
+  # On the Pi we MUST pass CPU=aarch64. Native build is the default;
+  # the docker path only builds the x86 default loop and is opt-in (USE_DOCKER=1).
+  if [ "$USE_DOCKER" = "1" ] && command -v docker >/dev/null 2>&1; then
+    echo "-- docker build requested (USE_DOCKER=1): building CPU=aarch64 inside container"
+    ( cd "$EDGETPU_SRC" && make DOCKER_CPUS=aarch64 docker-build )
   else
-    # Native build on the Pi: Bazel (via bazelisk) is the upstream build system.
-    echo "-- no docker found, building natively with Bazel (may take a long time)"
-    (
-      cd "$EDGETPU_SRC"
-      # 'standard' (non-max) runtime variant; consult .bazelversion pinned by bazelisk
-      bazel build -c opt //edgetpu/native/... || \
-      bazel build -c opt --copt=-march=armv8-a //edgetpu/native/...
-    ) || {
-      echo "WARN: bazel build failed, trying cmake fallback..." >&2
-      sudo apt-get install -y flatbuffers-compiler libflatbuffers-dev
-      (
-        cd "$EDGETPU_SRC"
-        rm -rf build && mkdir -p build && cd build
-        cmake .. -DCMAKE_BUILD_TYPE=Release \
-                 -DCMAKE_INSTALL_PREFIX="$EDGETPU_HOME" \
-                 -DBUILD_SHARED_LIBS=ON
-        make -j"$(nproc)"
-        make install
-      ) || {
-        echo "ERROR: both bazel and cmake builds failed." >&2
-        echo "Check the output above; upstream builds are run with docker + bazel." >&2
-        echo "Install docker and re-run with FORCE=1 for the official build path." >&2
-        exit 1
-      }
-    }
-    # collect bazel output if present
-    OUT_LIB=$(find "$EDGETPU_SRC/bazel-bin" -name 'libedgetpu.so*' -type f 2>/dev/null | head -n1 || true)
-    if [ -n "$OUT_LIB" ]; then
-      cp -v "$OUT_LIB" "$EDGETPU_HOME/lib/"
-    fi
-    if [ ! -e "$EDGETPU_HOME/lib/libedgetpu.so" ]; then
-      echo "ERROR: no libedgetpu.so produced in $EDGETPU_HOME/lib" >&2
-      exit 1
-    fi
+    echo "-- building natively with CPU=aarch64 (this can take a long time)"
+    # 'throttled' = standard runtime (libedgetpu-std equivalent), 'direct' = max speed.
+    ( cd "$EDGETPU_SRC" && make CPU=aarch64 libedgetpu-direct libedgetpu-throttled )
   fi
 
-  # normalize library name and create version symlinks if missing
+  # Makefile copies results to out/<variant>/<cpu>/libedgetpu.so.1.0
+  OUT_LIB="$EDGETPU_SRC/out/throttled/aarch64/libedgetpu.so.1.0"
+  if [ ! -f "$OUT_LIB" ]; then
+    OUT_LIB=$(find "$EDGETPU_SRC/out" -name 'libedgetpu.so*' -type f | head -n1 || true)
+  fi
+  if [ -z "$OUT_LIB" ]; then
+    echo "ERROR: build produced no libedgetpu.so (inspect $EDGETPU_SRC/out)" >&2
+    exit 1
+  fi
+  cp -v "$OUT_LIB" "$EDGETPU_HOME/lib/"
+
+  # verify architecture (issue #13 acceptance criterion)
+  FILE_INFO=$(file "$EDGETPU_HOME/lib/libedgetpu.so.1.0")
+  echo "-- built library: $FILE_INFO"
+  if ! echo "$FILE_INFO" | grep -q 'aarch64\|ARM aarch64\|ARM64'; then
+    echo "ERROR: library is not aarch64 - wrong CPU target was used. Aborting." >&2
+    exit 1
+  fi
+
+  # normalize library name and create version symlinks
   LIB="$EDGETPU_HOME/lib"
   if compgen -G "$LIB/libedgetpu.so.1.0" >/dev/null; then
-    ln -sf libedgetpu.so.1.0 "$LIB/libedgetpu.so.1"
-    ln -sf libedgetpu.so.1   "$LIB/libedgetpu.so"
-  elif compgen -G "$LIB/libedgetpu.so" >/dev/null && [ ! -L "$LIB/libedgetpu.so" ]; then
-    mv "$LIB/libedgetpu.so" "$LIB/libedgetpu.so.1.0"
     ln -sf libedgetpu.so.1.0 "$LIB/libedgetpu.so.1"
     ln -sf libedgetpu.so.1   "$LIB/libedgetpu.so"
   fi
@@ -116,8 +103,11 @@ build_edgetpu() {
   # udev rule for the USB Coral (system-wide, required for device access)
   if [ -f "$EDGETPU_SRC/udev/99-edgetpu-accelerator.rules" ]; then
     sudo cp "$EDGETPU_SRC/udev/99-edgetpu-accelerator.rules" /etc/udev/rules.d/
-    sudo udevadm control --reload-rules && sudo udevadm trigger
+  elif [ -f "$EDGETPU_SRC/debian/edgetpu-accelerator.rules" ]; then
+    sudo cp "$EDGETPU_SRC/debian/edgetpu-accelerator.rules" /etc/udev/rules.d/
   fi
+  sudo udevadm control --reload-rules 2>/dev/null || true
+  sudo udevadm trigger 2>/dev/null || true
 }
 build_edgetpu
 

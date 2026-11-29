@@ -35,30 +35,38 @@ If no TPU or model is available, the service automatically falls back to classic
 
 The Debian package `libedgetpu1-std` is **no longer available** in the Coral apt
 repository. `scripts/install.sh` therefore builds `libedgetpu` from the upstream
-GitHub repository (`https://github.com/google-coral/libedgetpu`):
+GitHub repository (`https://github.com/google-coral/libedgetpu`).
+
+Two upstream pitfalls are handled automatically (see issues #9-#13):
+
+1. **Bazel version:** libedgetpu is an unmaintained, WORKSPACE-based project and
+   does **not** build with current Bazel (legacy rules removed, bzlmod default).
+   The installer pins `USE_BAZEL_VERSION=6.5.0`, fetched via **bazelisk**
+   (installed to `~/.local/bin/bazel`).
+2. **CPU target:** the upstream Makefile defaults to `--cpu=k8` (**x86-64**!). The
+   installer therefore builds natively with `make CPU=aarch64 libedgetpu-direct
+   libedgetpu-throttled` so the library matches the Pi. The docker build path is
+   opt-in only (`USE_DOCKER=1`), as it targets other architectures by default.
+
+The build:
 
 - Clones the latest source into `~/src/libedgetpu`.
-- **Bazel is required** by the upstream build. The installer therefore downloads
-  **bazelisk** (arm64) automatically into `~/.local/bin/bazel`; bazelisk fetches
-  exactly the Bazel version pinned in the repository's `.bazelversion`.
-- Builds it for the local platform (Raspberry Pi 4, aarch64):
-  - With **docker** present: official containerized build (`make`).
-  - Without docker: **native Bazel build** (`bazel build -c opt //edgetpu/native/...`),
-    with a cmake fallback if Bazel fails (needs `flatbuffers-compiler`,
-    `libflatbuffers-dev`, `libusb-1.0-0-dev`).
-- Installs the built library into the **user home directory**
-  (`~/.local/lib`, `~/.local/include`) - no system-wide install.
-- Copies the USB Coral **udev rule** (`udev/99-edgetpu-accelerator.rules`) so the
-  service user can access the accelerator.
+- Builds the **throttled** ("standard") runtime by default and installs it into
+  the **user home directory** (`~/.local/lib`) - no system-wide install. Version
+  symlinks (`libedgetpu.so.1.0` -> `.so.1` -> `.so`) are created automatically.
+- Verifies the produced library is really aarch64 (`file` check) and aborts otherwise.
+- Copies the USB Coral **udev rule** so the service user can access the accelerator.
 - `scripts/ocrraspi.service` sets `Environment=LD_LIBRARY_PATH=/home/pi/.local/lib`
   so the service always finds the library.
 
 Re-run safe: re-running the installer skips clone/build unless `FORCE=1` is set.
+`FORCE=1` also re-downloads bazelisk and rebuilds with the pinned Bazel version.
 
 Verify the runtime manually:
 
 ```bash
 export LD_LIBRARY_PATH=$HOME/.local/lib
+file ~/.local/lib/libedgetpu.so.1.0   # must say: ELF 64-bit ... ARM aarch64
 python3 -c "from pycoral.adapters import common; print('edge tpu runtime ok')"
 ```
 
@@ -71,9 +79,9 @@ chmod +x scripts/install.sh
 ./scripts/install.sh
 ```
 
-The installer sets up system packages, installs bazelisk, builds libedgetpu from
-source into your home directory, creates a virtualenv, and installs a systemd
-service (`ocrraspi.service`, auto-start on boot, restart on failure).
+The installer sets up system packages, installs bazelisk, pins Bazel 6.5.0,
+builds libedgetpu from source into your home directory, creates a virtualenv,
+and installs a systemd service (`ocrraspi.service`, auto-start on boot).
 
 ## Usage
 
