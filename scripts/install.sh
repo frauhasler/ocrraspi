@@ -158,12 +158,13 @@ sudo python3 -m venv "$INSTALL_DIR/.venv"
 sudo "$INSTALL_DIR/.venv/bin/pip" install --upgrade pip
 sudo "$INSTALL_DIR/.venv/bin/pip" install -r "$INSTALL_DIR/requirements.txt"
 
+# we only want to start up the service manually
 # 5. systemd service (unit already points LD_LIBRARY_PATH to $EDGETPU_HOME/lib)
-sudo cp "$INSTALL_DIR/scripts/ocrraspi.service" /etc/systemd/system/ocrraspi.service
-sudo systemctl daemon-reload
-sudo systemctl enable ocrraspi.service
-sudo systemctl restart ocrraspi.service
+#sudo cp "$INSTALL_DIR/scripts/ocrraspi.service" /etc/systemd/system/ocrraspi.service
+#sudo systemctl daemon-reload
+#sudo systemctl enable ocrraspi.service
+#sudo systemctl restart ocrraspi.service
 
-echo "== done. Health check: =="
-sleep 2
-curl -s http://localhost:8000/health || echo "(service still starting, check: journalctl -u ocrraspi -f)"
+#echo "== done. Health check: =="
+#sleep 2
+#curl -s http://localhost:8000/health || echo "(service still starting, check: journalctl -u ocrraspi -f)"
