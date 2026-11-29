@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # ocrraspi installer for Raspberry Pi OS. Idempotent: safe to re-run.
-# Issue #14: libedgetpu is built via the official Bazel-free "makefile_build"
+# Issues #9-#14: libedgetpu is built via the official Bazel-free "makefile_build"
 # path (native, aarch64) - no Bazel, no bazelisk, no docker.
+#
+# IMPORTANT version pairing (see issue #14): the makefile_build Makefile expects
+# the OLD TensorFlow directory layout (tensorflow/lite/c/common.c). Newer TF
+# (>= 2.13) moved those files to tensorflow/lite/core/c/*.cc, so master + TF 2.16
+# fails with "No rule to make target .../common.c". We therefore pin:
+#   - libedgetpu: tag release-grouper (the release the makefile_build README targets)
+#   - TensorFlow: commit a4dfb8d1a71385bd6d122e4f27f86dcebb96712d (TF 2.5.x,
+#     the checkout recommended in the upstream makefile_build README)
 set -euo pipefail
 
 INSTALL_DIR="/opt/ocrraspi"
@@ -9,10 +17,12 @@ SERVICE_USER="pi"
 EDGETPU_HOME="$HOME/.local"           # libedgetpu install prefix (user home, no system install)
 EDGETPU_SRC="$HOME/src/libedgetpu"    # libedgetpu source checkout location
 EDGETPU_REPO="https://github.com/google-coral/libedgetpu.git"
+EDGETPU_REF="release-grouper"         # pinned release tag (issue #14)
 TF_SRC="$HOME/src/tensorflow"         # TensorFlow sources required by makefile_build
 TF_REPO="https://github.com/tensorflow/tensorflow.git"
-# TF 2.16.1, pinned by libedgetpu master (workspace.bzl / .bazelversion era CI)
-TF_COMMIT="5bc9d26649cca274750ad3625bd93422617eed4b"
+# TF 2.5.x, as recommended by the upstream makefile_build README (pairs with
+# release-grouper; matches libedgetpu workspace.bzl TF 2.5 pin)
+TF_COMMIT="a4dfb8d1a71385bd6d122e4f27f86dcebb96712d"
 SRC_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 FORCE="${FORCE:-0}"
 
@@ -24,16 +34,16 @@ sudo apt-get install -y tesseract-ocr tesseract-ocr-deu python3-venv python3-pip
   build-essential cmake git curl ca-certificates zip unzip python3-dev \
   libusb-1.0-0-dev libabsl-dev libflatbuffers-dev flatbuffers-compiler xxd
 
-# 2. build libedgetpu from source via the official makefile_build (issue #14)
+# 2. build libedgetpu from source via the official makefile_build (issues #9-#14)
 build_edgetpu() {
-  echo "-- libedgetpu: fetching latest source from ${EDGETPU_REPO}"
+  echo "-- libedgetpu: fetching source (${EDGETPU_REF}) from ${EDGETPU_REPO}"
   if [ ! -d "$EDGETPU_SRC/.git" ]; then
     mkdir -p "$(dirname "$EDGETPU_SRC")"
-    git clone --depth=1 "$EDGETPU_REPO" "$EDGETPU_SRC"
+    git clone --depth=1 --branch "$EDGETPU_REF" "$EDGETPU_REPO" "$EDGETPU_SRC"
   else
-    git -C "$EDGETPU_SRC" fetch --depth=1 origin master || true
+    git -C "$EDGETPU_SRC" fetch --depth=1 origin "$EDGETPU_REF" || true
     git -C "$EDGETPU_SRC" checkout -q FETCH_HEAD 2>/dev/null || \
-      git -C "$EDGETPU_SRC" pull --ff-only || true
+      git -C "$EDGETPU_SRC" checkout -q "$EDGETPU_REF" || true
   fi
 
   mkdir -p "$EDGETPU_HOME/lib" "$EDGETPU_HOME/include"
@@ -43,7 +53,7 @@ build_edgetpu() {
     return 0
   fi
 
-  # TensorFlow sources at the commit pinned by libedgetpu (shallow, commit-only)
+  # TensorFlow sources at the pinned commit (shallow, commit only)
   if [ ! -d "$TF_SRC/.git" ]; then
     echo "-- TensorFlow: fetching commit $TF_COMMIT (shallow)"
     mkdir -p "$TF_SRC"
@@ -53,6 +63,11 @@ build_edgetpu() {
   if [ "$(git -C "$TF_SRC" rev-parse HEAD 2>/dev/null || true)" != "$TF_COMMIT" ] || [ "$FORCE" = "1" ]; then
     git -C "$TF_SRC" fetch -q --depth=1 origin "$TF_COMMIT"
     git -C "$TF_SRC" checkout -q FETCH_HEAD
+    # sanity: the file the makefile_build expects must exist
+    if [ ! -f "$TF_SRC/tensorflow/lite/c/common.c" ]; then
+      echo "ERROR: $TF_SRC/tensorflow/lite/c/common.c not found - wrong TF commit?" >&2
+      exit 1
+    fi
   else
     echo "-- TensorFlow sources already at pinned commit"
   fi
