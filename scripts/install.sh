@@ -83,6 +83,12 @@ build_edgetpu() {
     git clone --depth=1 --branch "$FLATBUFFERS_REF" https://github.com/google/flatbuffers.git "$FLATBUFFERS_SRC"
   fi
 
+  # ld.gold (pinned by the upstream Makefile) cannot handle Debian's
+  # thin-archive abseil libraries and fails with the misleading
+  # "cannot find -labsl_flags". The default bfd linker handles thin archives,
+  # so drop the -fuse-ld=gold pin (small, idempotent sed patch).
+  sed -i 's/-fuse-ld=gold //' "$EDGETPU_SRC/makefile_build/Makefile"
+
   echo "-- building natively via makefile_build (no Bazel, no docker)"
   # GCC 12 (bookworm) no longer provides transitive standard-library includes the
   # 2021-era libedgetpu sources relied on (size_t from <cstddef>, uint32_t from
