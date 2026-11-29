@@ -1,5 +1,4 @@
 fastapi>=0.110
-python-multipart>=0.0.9
 uvicorn>=0.29
 pillow>=10.0
 pytesseract>=0.3.10
@@ -7,6 +6,9 @@ pypdfium2>=4.0
 pyyaml>=6.0
 numpy>=1.24
 opencv-python-headless>=4.8
-pycoral>=2.0; platform_machine=="aarch64" or platform_machine=="armv7l"
 pytest>=8.0
 httpx>=0.27
+# NOTE: the Edge TPU python stack (tflite_runtime / pycoral) is NOT on PyPI.
+# Google serves it from its own index; scripts/install.sh installs it as an
+# optional, best-effort step:
+#   pip install --extra-index-url https://google-coral.github.io/py-repo/ tflite_runtime

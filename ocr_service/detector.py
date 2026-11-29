@@ -1,13 +1,14 @@
 """Text region detection, Edge TPU accelerated, with graceful fallback.
 
+Uses tflite_runtime with the libedgetpu delegate (or pycoral if present).
 Falls back to a single full-page region (classic full-page Tesseract OCR)
-if no TPU / model is available or no text regions are found.
+if no TPU / model / runtime is available or no text regions are found.
 """
 import logging
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional
+from typing import List
 
 import numpy as np
 from PIL import Image
@@ -34,29 +35,27 @@ class TextDetector:
             logger.warning("Model file %s not found, detector disabled (fallback mode)", self.model_path)
             return
         try:
-            try:
-                from pycoral.adapters.common import compile_and_delegate, input_size
-                # Edge TPU available
-                from tflite_runtime.interpreter import Interpreter
-            except ImportError:
-                from pycoral.adapters import common  # type: ignore
-                try:
-                    from pycoral.utils.edgetpu import list_edge_tpus
-                    if not list_edge_tpus():
-                        logger.warning("No Edge TPU device found, detector disabled")
-                        return
-                except ImportError:
-                    logger.warning("pycoral not importable, detector disabled")
-                    return
-                from tflite_runtime.interpreter import Interpreter
+            from tflite_runtime.interpreter import Interpreter, load_delegate
+        except ImportError:
+            logger.warning(
+                "tflite_runtime not installed (needs Google's index: "
+                "pip install --extra-index-url https://google-coral.github.io/py-repo/ "
+                "tflite_runtime); detector disabled")
+            return
+        try:
+            delegate = load_delegate("libedgetpu.so.1")
+        except Exception as exc:
+            logger.warning("No Edge TPU device/library available (%s), detector disabled", exc)
+            return
+        try:
             self._interpreter = Interpreter(
                 model_path=self.model_path,
-                experimental_delegates=None)
+                experimental_delegates=[delegate])
             self._interpreter.allocate_tensors()
             self._input_details = self._interpreter.get_input_details()
             self._output_details = self._interpreter.get_output_details()
-            logger.info("Detector model loaded: %s", self.model_path)
-        except Exception as exc:  # pragma: no cover - hardware dependent
+            logger.info("Detector model loaded with Edge TPU delegate: %s", self.model_path)
+        except Exception as exc:  # hardware / model dependent
             logger.warning("Detector init failed (%s), fallback mode", exc)
             self._interpreter = None
 
@@ -88,8 +87,6 @@ class TextDetector:
         size = self.input_size
         img = image.convert("RGB").resize((size, size), Image.BILINEAR)
         arr = np.asarray(img, dtype=np.float32)
-        # simple normalization to [-1, 1] (int8 quantized models expect scale/zero
-        # point handling done by the interpreter; use float32 input if supported)
         if self._input_details and self._input_details[0]["dtype"] == np.uint8:
             arr = ((arr / 127.5) + 127.5).astype(np.uint8)
         else:
@@ -105,9 +102,7 @@ class TextDetector:
             prob = prob[0, 0]
         elif prob.ndim == 3:
             prob = prob[0]
-        h, w = prob.shape[:2]
         binary = (prob > threshold).astype(np.uint8) * 255
-        # upscale to original size for accurate box coordinates
         binary = cv2.resize(binary, (orig_w, orig_h), interpolation=cv2.INTER_NEAREST)
         contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         boxes = []
@@ -116,6 +111,5 @@ class TextDetector:
             if bw < 5 or bh < 5:  # noise
                 continue
             boxes.append([x, y, x + bw, y + bh])
-        # reading order: band by y, then x
         boxes.sort(key=lambda b: (b[1] // max(1, (b[3] - b[1])), b[0]))
         return [Region(bbox=b, source="detector") for b in boxes]

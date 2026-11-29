@@ -158,6 +158,16 @@ sudo python3 -m venv "$INSTALL_DIR/.venv"
 sudo "$INSTALL_DIR/.venv/bin/pip" install --upgrade pip
 sudo "$INSTALL_DIR/.venv/bin/pip" install -r "$INSTALL_DIR/requirements.txt"
 
+# Edge TPU python stack is NOT on PyPI/piwheels - Google serves it from its own
+# index. Best effort: the OCR service runs in Tesseract-fallback mode without it.
+GOOGLE_CORAL_INDEX="https://google-coral.github.io/py-repo/"
+if ! sudo "$INSTALL_DIR/.venv/bin/pip" install --extra-index-url "$GOOGLE_CORAL_INDEX" tflite_runtime; then
+  echo "WARN: tflite_runtime could not be installed - TPU detection unavailable (fallback OCR)." >&2
+fi
+if ! sudo "$INSTALL_DIR/.venv/bin/pip" install --extra-index-url "$GOOGLE_CORAL_INDEX" pycoral; then
+  echo "WARN: pycoral could not be installed - not required for the OCR pipeline itself." >&2
+fi
+
 # we only want to start up the service manually
 # 5. systemd service (unit already points LD_LIBRARY_PATH to $EDGETPU_HOME/lib)
 #sudo cp "$INSTALL_DIR/scripts/ocrraspi.service" /etc/systemd/system/ocrraspi.service
