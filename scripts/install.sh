@@ -30,6 +30,12 @@ FORCE="${FORCE:-0}"
 
 echo "== ocrraspi installer =="
 
+# long installs should survive SSH drops: recommend tmux/screen if not inside one
+if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && command -v tmux >/dev/null 2>&1; then
+  echo "HINT: this install can take a long time. Consider running it inside 'tmux'"
+  echo "      so an SSH disconnect cannot abort it (see README: Quick start)."
+fi
+
 # 1. system packages (libedgetpu apt package is retired -> built from source below)
 sudo apt-get update
 sudo apt-get install -y tesseract-ocr tesseract-ocr-deu python3-venv python3-pip \
@@ -163,9 +169,6 @@ sudo "$INSTALL_DIR/.venv/bin/pip" install -r "$INSTALL_DIR/requirements.txt"
 GOOGLE_CORAL_INDEX="https://google-coral.github.io/py-repo/"
 if ! sudo "$INSTALL_DIR/.venv/bin/pip" install --extra-index-url "$GOOGLE_CORAL_INDEX" tflite_runtime; then
   echo "WARN: tflite_runtime could not be installed - TPU detection unavailable (fallback OCR)." >&2
-fi
-if ! sudo "$INSTALL_DIR/.venv/bin/pip" install --extra-index-url "$GOOGLE_CORAL_INDEX" pycoral; then
-  echo "WARN: pycoral could not be installed - not required for the OCR pipeline itself." >&2
 fi
 
 # we only want to start up the service manually

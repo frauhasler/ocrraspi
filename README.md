@@ -70,11 +70,16 @@ python3 -c "from pycoral.adapters import common; print('edge tpu runtime ok')"
 
 ## Quick start (on the Pi)
 
+**Tip:** the first install (source builds + large pip downloads) can take a long
+time. Run it inside `tmux` or `screen` so an SSH disconnect cannot abort it:
+
 ```bash
+sudo apt install -y tmux
+tmux                        # survives SSH drops; detach with Ctrl-b d
 git clone https://github.com/frauhasler/ocrraspi.git
 cd ocrraspi
 chmod +x scripts/install.sh
-./scripts/install.sh
+./scripts/install.sh        # re-run safe; FORCE=1 rebuilds from scratch
 ```
 
 The installer sets up system packages, builds libedgetpu from source into your
