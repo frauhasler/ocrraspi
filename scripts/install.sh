@@ -23,6 +23,8 @@ TF_REPO="https://github.com/tensorflow/tensorflow.git"
 # TF 2.5.x, as recommended by the upstream makefile_build README (pairs with
 # release-grouper; matches libedgetpu workspace.bzl TF 2.5 pin)
 TF_COMMIT="a4dfb8d1a71385bd6d122e4f27f86dcebb96712d"
+FLATBUFFERS_SRC="$HOME/src/flatbuffers"   # flatbuffers 1.12 headers (matches TF 2.5)
+FLATBUFFERS_REF="v1.12.0"
 SRC_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 FORCE="${FORCE:-0}"
 
@@ -72,12 +74,21 @@ build_edgetpu() {
     echo "-- TensorFlow sources already at pinned commit"
   fi
 
+  # flatbuffers 1.12 headers: TF 2.5's generated schema code uses the 1.x API
+  # (2-arg VerifyField); the system flatbuffers on bookworm (2.0.8) is
+  # incompatible. Header-only checkout, linked lib stays the system one.
+  if [ ! -d "$FLATBUFFERS_SRC/include/flatbuffers" ]; then
+    echo "-- flatbuffers: fetching headers (${FLATBUFFERS_REF})"
+    mkdir -p "$(dirname "$FLATBUFFERS_SRC")"
+    git clone --depth=1 --branch "$FLATBUFFERS_REF" https://github.com/google/flatbuffers.git "$FLATBUFFERS_SRC"
+  fi
+
   echo "-- building natively via makefile_build (no Bazel, no docker)"
   # GCC 12 (bookworm) no longer provides transitive standard-library includes the
   # 2021-era libedgetpu sources relied on (size_t from <cstddef>, uint32_t from
   # <cstdint>). Force-include them globally via the overridable CC/CXX variables
   # instead of patching the upstream sources.
-  BUILD_CXX="g++ -include cstddef -include cstdint"
+  BUILD_CXX="g++ -I$FLATBUFFERS_SRC/include -include cstddef -include cstdint"
   BUILD_CC="gcc -include stddef.h -include stdint.h"
   (
     cd "$EDGETPU_SRC/makefile_build"
