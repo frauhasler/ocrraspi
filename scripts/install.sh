@@ -73,9 +73,16 @@ build_edgetpu() {
   fi
 
   echo "-- building natively via makefile_build (no Bazel, no docker)"
+  # GCC 12 (bookworm) no longer provides transitive standard-library includes the
+  # 2021-era libedgetpu sources relied on (size_t from <cstddef>, uint32_t from
+  # <cstdint>). Force-include them globally via the overridable CC/CXX variables
+  # instead of patching the upstream sources.
+  BUILD_CXX="g++ -include cstddef -include cstdint"
+  BUILD_CC="gcc -include stddef.h -include stdint.h"
   (
     cd "$EDGETPU_SRC/makefile_build"
-    TFROOT="$TF_SRC" make -j"$(nproc)" libedgetpu-throttled
+    TFROOT="$TF_SRC" make -j"$(nproc)" libedgetpu-throttled \
+      CXX="$BUILD_CXX" CC="$BUILD_CC"
   )
 
   # makefile_build output directory is hardcoded to .../k8 regardless of platform
