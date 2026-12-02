@@ -1,115 +1,12 @@
-"""Text region detection, Edge TPU accelerated, with graceful fallback.
+"""Backward-compatible shim.
 
-Uses tflite_runtime with the libedgetpu delegate (or pycoral if present).
-Falls back to a single full-page region (classic full-page Tesseract OCR)
-if no TPU / model / runtime is available or no text regions are found.
+The detector framework moved to ocr_service.detection (issue #25).
+This module keeps old imports working: ocr_service.detector.TextDetector /
+Region / full_page behave exactly as before.
 """
-import logging
-import time
-from dataclasses import dataclass
-from pathlib import Path
-from typing import List
+from ocr_service.detection import Region, create_detector, probe_backends  # noqa: F401
+from ocr_service.detection.base import BaseDetector, full_page  # noqa: F401
+from ocr_service.detection.edgetpu import EdgeTpuDetector as TextDetector  # noqa: F401
 
-import numpy as np
-from PIL import Image
-
-logger = logging.getLogger(__name__)
-
-@dataclass
-class Region:
-    bbox: List[int]  # [x1, y1, x2, y2] in original image coordinates
-    source: str = "detector"  # "detector" | "fullpage"
-
-class TextDetector:
-    def __init__(self, model_path: str = "models/dbnet_int8_edgetpu.tflite",
-                 input_size: int = 736):
-        self.model_path = model_path
-        self.input_size = input_size
-        self._interpreter = None
-        self._input_details = None
-        self._output_details = None
-        self._init_interpreter()
-
-    def _init_interpreter(self) -> None:
-        if not Path(self.model_path).exists():
-            logger.warning("Model file %s not found, detector disabled (fallback mode)", self.model_path)
-            return
-        try:
-            from tflite_runtime.interpreter import Interpreter, load_delegate
-        except ImportError:
-            logger.warning(
-                "tflite_runtime not installed (needs Google's index: "
-                "pip install --extra-index-url https://google-coral.github.io/py-repo/ "
-                "tflite_runtime); detector disabled")
-            return
-        try:
-            delegate = load_delegate("libedgetpu.so.1")
-        except Exception as exc:
-            logger.warning("No Edge TPU device/library available (%s), detector disabled", exc)
-            return
-        try:
-            self._interpreter = Interpreter(
-                model_path=self.model_path,
-                experimental_delegates=[delegate])
-            self._interpreter.allocate_tensors()
-            self._input_details = self._interpreter.get_input_details()
-            self._output_details = self._interpreter.get_output_details()
-            logger.info("Detector model loaded with Edge TPU delegate: %s", self.model_path)
-        except Exception as exc:  # hardware / model dependent
-            logger.warning("Detector init failed (%s), fallback mode", exc)
-            self._interpreter = None
-
-    def is_available(self) -> bool:
-        return self._interpreter is not None
-
-    def detect(self, image: Image.Image, threshold: float = 0.35) -> List[Region]:
-        """Return text regions in reading order (top-to-bottom, left-to-right)."""
-        if self._interpreter is None:
-            return self.full_page(image)
-        w, h = image.size
-        arr = self._preprocess(image)
-        t0 = time.perf_counter()
-        self._interpreter.set_tensor(self._input_details[0]["index"], arr)
-        self._interpreter.invoke()
-        prob = self._interpreter.get_tensor(self._output_details[0]["index"])
-        logger.debug("TPU inference took %.1f ms", (time.perf_counter() - t0) * 1000)
-        regions = self._postprocess(prob, w, h, threshold)
-        if not regions:
-            return self.full_page(image)
-        return regions
-
-    @staticmethod
-    def full_page(image: Image.Image) -> List[Region]:
-        w, h = image.size
-        return [Region(bbox=[0, 0, w, h], source="fullpage")]
-
-    def _preprocess(self, image: Image.Image) -> np.ndarray:
-        size = self.input_size
-        img = image.convert("RGB").resize((size, size), Image.BILINEAR)
-        arr = np.asarray(img, dtype=np.float32)
-        if self._input_details and self._input_details[0]["dtype"] == np.uint8:
-            arr = ((arr / 127.5) + 127.5).astype(np.uint8)
-        else:
-            arr = (arr / 127.5 - 1.0).astype(np.float32)
-        return np.expand_dims(arr, 0)
-
-    @staticmethod
-    def _postprocess(prob: np.ndarray, orig_w: int, orig_h: int,
-                     threshold: float) -> List[Region]:
-        """Threshold probability map, extract axis-aligned boxes, sort in reading order."""
-        import cv2
-        if prob.ndim == 4:
-            prob = prob[0, 0]
-        elif prob.ndim == 3:
-            prob = prob[0]
-        binary = (prob > threshold).astype(np.uint8) * 255
-        binary = cv2.resize(binary, (orig_w, orig_h), interpolation=cv2.INTER_NEAREST)
-        contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        boxes = []
-        for c in contours:
-            x, y, bw, bh = cv2.boundingRect(c)
-            if bw < 5 or bh < 5:  # noise
-                continue
-            boxes.append([x, y, x + bw, y + bh])
-        boxes.sort(key=lambda b: (b[1] // max(1, (b[3] - b[1])), b[0]))
-        return [Region(bbox=b, source="detector") for b in boxes]
+__all__ = ["Region", "TextDetector", "BaseDetector", "full_page",
+           "create_detector", "probe_backends"]
