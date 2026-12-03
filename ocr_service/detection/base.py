@@ -1,21 +1,14 @@
 """Backend contract: every accelerator delivers a normalized probability map."""
 import logging
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from typing import List, Optional
 
 import numpy as np
 from PIL import Image
 
-from ocr_service.detection.postprocess import prob_map_to_regions
+from ocr_service.detection.postprocess import Region, prob_map_to_regions
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass
-class Region:
-    bbox: List[int]  # [x1, y1, x2, y2] in original image coordinates
-    source: str = "detector"  # "detector" | "fullpage"
 
 
 def full_page(image: Image.Image) -> List[Region]:

@@ -62,8 +62,7 @@ class OcrPipeline:
                 "text": rec["text"],
                 "confidence": rec["confidence"],
             })
-        text = "
-".join(r["text"] for r in results)
+        text = "\n".join(r["text"] for r in results)
         return {"page": page_no, "text": text, "regions": results}
 
 

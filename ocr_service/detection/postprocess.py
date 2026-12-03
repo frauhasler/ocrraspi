@@ -1,10 +1,15 @@
 """Shared postprocessing: probability map -> text regions (reading order)."""
+from dataclasses import dataclass
 from typing import List
 
 import numpy as np
 from PIL import Image
 
-from ocr_service.detection.base import Region
+
+@dataclass
+class Region:
+    bbox: List[int]  # [x1, y1, x2, y2] in original image coordinates
+    source: str = "detector"  # "detector" | "fullpage"
 
 
 def prob_map_to_regions(prob: np.ndarray, orig_w: int, orig_h: int,
