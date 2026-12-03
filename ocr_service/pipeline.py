@@ -1,9 +1,9 @@
-"""OCR pipeline: PDF/image -> detection (TPU) -> recognition (Tesseract)."""
+"""OCR pipeline: PDF/image -> detection (accelerator backend) -> recognition."""
 import logging
 import time
 from typing import Dict, List, Optional
 
-from ocr_service.detector import TextDetector
+from ocr_service.detection import BaseDetector, create_detector
 from ocr_service.recognizer import recognize_region
 
 logger = logging.getLogger(__name__)
@@ -11,16 +11,15 @@ logger = logging.getLogger(__name__)
 SUPPORTED_IMAGE_EXT = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"}
 PDF_EXT = {".pdf"}
 
+
 class OcrPipeline:
-    def __init__(self, config, detector: Optional[TextDetector] = None):
+    def __init__(self, config, detector: Optional[BaseDetector] = None):
         self.cfg = config
-        self.detector = detector or TextDetector(
-            model_path=config.model_path,
-            input_size=config.detector_input_size,
-        )
+        self.detector = detector or create_detector(config)
 
     def engine(self) -> str:
-        return "tpu+tesseract" if self.detector.is_available() else "tesseract"
+        return f"{self.detector.name}+tesseract" if self.detector.available() \
+            else "tesseract"
 
     def run(self, filename: str, data: bytes) -> Dict:
         """Process an uploaded file. Returns dict with pages, meta."""
@@ -65,6 +64,7 @@ class OcrPipeline:
             })
         text = "\n".join(r["text"] for r in results)
         return {"page": page_no, "text": text, "regions": results}
+
 
 def _ext(name: str) -> str:
     from pathlib import Path

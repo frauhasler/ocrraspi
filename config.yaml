@@ -6,6 +6,10 @@ output_mode: "text"      # text | json
 output_dir: "./output"
 max_upload_mb: 25
 pdf_scale: 2.5           # ~300 DPI equivalent
-model_path: "models/dbnet_int8_edgetpu.tflite"
-detector_input_size: 736
+accelerator: "auto"      # auto | edgetpu | xdna2 | vulkan | cpu (issue #25)
+models:
+  edgetpu: "models/dbnet_int8_edgetpu.tflite"
+  # xdna2:  "models/dbnet_xdna2.onnx"     # issue #27 (ONNX Runtime + VitisAI EP)
+  # vulkan: "models/dbnet_ncnn.param"     # issue #28 (ncnn/Vulkan)
+detector_input_size: 736  # fallback input size; the real shape is read from the model
 log_level: "INFO"

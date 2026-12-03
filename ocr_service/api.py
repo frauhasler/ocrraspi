@@ -7,17 +7,18 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 
 from ocr_service import output as out
 from ocr_service.config import Config, load_config, setup_logging
-from ocr_service.detector import TextDetector
 from ocr_service.pipeline import OcrPipeline, PDF_EXT, SUPPORTED_IMAGE_EXT
 from ocr_service.recognizer import tesseract_available
 
 logger = logging.getLogger("ocrraspi")
 
+
 def create_app(cfg: Optional[Config] = None) -> FastAPI:
     cfg = cfg or load_config()
     setup_logging(cfg)
-    app = FastAPI(title="ocrraspi", version="0.1.0",
-                  description="OCR service for Raspberry Pi with Coral TPU")
+    app = FastAPI(title="ocrraspi", version="0.2.0",
+                  description="OCR service for Raspberry Pi and friends "
+                              "(Edge TPU / XDNA2 / Vulkan detection backends)")
     pipeline = OcrPipeline(cfg)
 
     @app.post("/ocr")
@@ -59,14 +60,21 @@ def create_app(cfg: Optional[Config] = None) -> FastAPI:
 
     @app.get("/health")
     async def health():
+        det = pipeline.detector
         return {
             "status": "ok",
             "engine": pipeline.engine(),
-            "tpu_available": pipeline.detector.is_available(),
+            "detector": {
+                "name": det.name,
+                "available": det.available(),
+            },
+            # legacy field kept for existing consumers
+            "tpu_available": det.name == "edgetpu" and det.available(),
             "tesseract": tesseract_available(),
         }
 
     return app
+
 
 cfg = load_config()
 app = create_app(cfg)
