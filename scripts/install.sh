@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# ocrraspi installer for Raspberry Pi OS. Idempotent: safe to re-run.
-# Issues #9-#14: libedgetpu is built via the official Bazel-free "makefile_build"
-# path (native, aarch64) - no Bazel, no bazelisk, no docker.
+# ocrraspi installer - idempotent, re-run safe.
+# Architecture-aware (issue #26):
+#   - aarch64 (Pi 4/5): libedgetpu via the official Bazel-free "makefile_build"
+#     path (issues #9-#14, #30) - no Bazel, no bazelisk, no docker.
+#   - x86_64 (AMD64): libedgetpu via the official docker build (CPU=k8), the
+#     path upstream actually maintains. Requires docker.
+#   - other arches: libedgetpu build is skipped; the service runs in CPU
+#     fallback mode (Tesseract full-page OCR).
 #
 # IMPORTANT version pairing (see issue #14): the makefile_build Makefile expects
 # the OLD TensorFlow directory layout (tensorflow/lite/c/common.c). Newer TF
@@ -25,6 +30,7 @@ TF_REPO="https://github.com/tensorflow/tensorflow.git"
 TF_COMMIT="a4dfb8d1a71385bd6d122e4f27f86dcebb96712d"
 SRC_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 FORCE="${FORCE:-0}"
+ARCH="$(uname -m)"
 
 echo "== ocrraspi installer =="
 
@@ -59,6 +65,7 @@ build_edgetpu() {
     return 0
   fi
 
+  if [ "$ARCH" = "aarch64" ]; then
   # TensorFlow sources at the pinned commit (shallow, commit only)
   if [ ! -d "$TF_SRC/.git" ]; then
     echo "-- TensorFlow: fetching commit $TF_COMMIT (shallow)"
@@ -114,6 +121,22 @@ build_edgetpu() {
       CXX="$BUILD_CXX" CC="$BUILD_CC"
   )
 
+
+  elif [ "$ARCH" = "x86_64" ]; then
+    echo "-- x86_64: building via the official docker build (CPU=k8, needs docker)"
+    if ! command -v docker >/dev/null 2>&1; then
+      echo "WARN: docker not available - skipping libedgetpu build (OCR runs in CPU fallback mode)." >&2
+      return 0
+    fi
+    (
+      cd "$EDGETPU_SRC"
+      make DOCKER_CPUS=k8 DOCKER_TARGETS="libedgetpu-throttled" docker-build
+    )
+  else
+    echo "WARN: unsupported architecture '$ARCH' - skipping libedgetpu build (CPU fallback OCR)." >&2
+    return 0
+  fi
+
   # makefile_build output directory is hardcoded to .../k8 regardless of platform
   OUT_LIB="$EDGETPU_SRC/out/throttled/k8/libedgetpu.so.1.0"
   if [ ! -f "$OUT_LIB" ]; then
@@ -122,13 +145,17 @@ build_edgetpu() {
   fi
   cp -v "$OUT_LIB" "$EDGETPU_HOME/lib/"
 
-  # verify architecture (issue #13/#14 acceptance criterion)
+  # verify architecture matches the host (issues #13/#26 acceptance criterion)
   FILE_INFO=$(file "$EDGETPU_HOME/lib/libedgetpu.so.1.0")
   echo "-- built library: $FILE_INFO"
-  if ! echo "$FILE_INFO" | grep -qE 'aarch64|ARM64'; then
-    echo "ERROR: library is not aarch64 - wrong CPU target was used. Aborting." >&2
+  case "$ARCH" in
+    aarch64) echo "$FILE_INFO" | grep -qE 'aarch64|ARM64' ;;
+    x86_64)  echo "$FILE_INFO" | grep -qE 'x86-64|x86_64' ;;
+    *)       false ;;
+  esac || {
+    echo "ERROR: library does not match host architecture ($ARCH). Aborting." >&2
     exit 1
-  fi
+  }
 
   # normalize library name and create version symlinks
   LIB="$EDGETPU_HOME/lib"
