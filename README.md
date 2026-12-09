@@ -1,6 +1,8 @@
 # ocrraspi
 
-A Python-based OCR background service for Raspberry Pi 4/5 using a USB Google Coral TPU.
+A Python-based OCR background service with hardware-accelerated text detection -
+USB Google Coral TPU on Raspberry Pi 4/5 or AMD64, with AMD XDNA2 NPU and Vulkan
+GPU backends on the roadmap (issues #27, #28).
 
 Uploaded documents (JPG, PNG, TIFF, BMP, PDF) are processed through a two-stage pipeline:
 
@@ -26,8 +28,8 @@ If no TPU or model is available, the service automatically falls back to classic
 
 ## Requirements
 
-- Raspberry Pi 4 or 5, Raspberry Pi OS (64-bit recommended)
-- USB Google Coral
+- Raspberry Pi 4/5 (aarch64) **or** an AMD64 machine (both fully supported)
+- optional: USB Google Coral (works on both architectures via USB)
 - Tesseract incl. German: `tesseract-ocr tesseract-ocr-deu`
 - Python 3.9+
 
@@ -37,26 +39,34 @@ The Debian package `libedgetpu1-std` is **no longer available** in the Coral apt
 repository. `scripts/install.sh` therefore builds `libedgetpu` from the upstream
 GitHub repository (`https://github.com/google-coral/libedgetpu`).
 
-**Build path (see issues #9-#14):** the official Bazel build of libedgetpu does
-not work out of the box on the Pi (Bazel 9 removed legacy rules; the Makefile
-defaults to `--cpu=k8`, i.e. x86-64; Bazel 6.5 fails on the Pi with undeclared
-system headers). The installer therefore uses the upstream **`makefile_build`**
-directory: a plain Makefile build for native systems - **no Bazel, no Docker**,
-using Debian packages (`libabsl-dev`, `libflatbuffers-dev`, `flatbuffers-compiler`,
-`libusb-1.0-0-dev`, `xxd`).
+**Build path (issues #9-#14, #30):** the installer picks the build path by
+architecture (`uname -m`, issue #26):
 
-- Clones the latest libedgetpu source into `~/src/libedgetpu`.
-- Fetches the TensorFlow sources at the commit pinned by libedgetpu
-  (TF 2.16.1, `5bc9d266...`) into `~/src/tensorflow` (shallow, commit only).
+| architecture | libedgetpu build |
+| --- | --- |
+| aarch64 (Pi 4/5) | native via upstream `makefile_build` - no Bazel, no docker |
+| x86_64 (AMD64) | official docker build (`make`, CPU=k8) - requires docker |
+| other | skipped, service runs in CPU fallback mode |
+
+aarch64 specifics: the official Bazel build fails on the Pi (Bazel 9 removed
+legacy rules; Bazel 6.5 fails on undeclared system headers), so the installer
+uses the upstream **`makefile_build`** with Debian packages (`libabsl-dev`,
+`libflatbuffers-dev`, `flatbuffers-compiler`, `libusb-1.0-0-dev`, `xxd`),
+pinned TF 2.5 sources and a regenerated TF schema (single flatbuffers version).
+
+- Clones the pinned libedgetpu release (`release-grouper`) into `~/src/libedgetpu`.
+- aarch64 only: fetches the pinned TensorFlow sources (TF 2.5.x,
+  `a4dfb8d...`) into `~/src/tensorflow` (shallow, commit only) and regenerates
+  the TF schema with the system flatc (issue #30).
 - Builds the **throttled** ("standard") runtime natively:
   `TFROOT=~/src/tensorflow make libedgetpu-throttled`
 - Installs the library into the **user home directory** (`~/.local/lib`) with
   version symlinks (`libedgetpu.so.1.0` -> `.so.1` -> `.so`) and the public
   headers into `~/.local/include`.
-- Verifies the produced library is really aarch64 (`file` check) and aborts otherwise.
+- Verifies the produced library matches the host architecture (`file` check) and aborts otherwise.
 - Copies the USB Coral **udev rule** so the service user can access the accelerator.
-- `scripts/ocrraspi.service` sets `Environment=LD_LIBRARY_PATH=/home/pi/.local/lib`
-  so the service always finds the library.
+- `scripts/startup.sh` exports `LD_LIBRARY_PATH=$HOME/.local/lib` and starts the
+  service manually (systemd unit available but disabled by default).
 
 Re-run safe: re-running the installer skips clone/build unless `FORCE=1` is set.
 
@@ -83,8 +93,12 @@ chmod +x scripts/install.sh
 ```
 
 The installer sets up system packages, builds libedgetpu from source into your
-home directory, creates a virtualenv, and installs a systemd service
-(`ocrraspi.service`, auto-start on boot).
+home directory, creates a virtualenv, and prints a hint on how to start the
+service manually:
+
+```bash
+bash scripts/startup.sh    # foreground, logs to terminal + ~/ocrraspi_console.log
+```
 
 ## Usage
 
@@ -111,8 +125,9 @@ curl http://<pi>:8000/health
 | output_dir | ./output | where saved results go |
 | max_upload_mb | 25 | upload size limit |
 | pdf_scale | 2.5 | PDF render scale (~300 DPI) |
-| model_path | models/dbnet_int8_edgetpu.tflite | Edge TPU detection model |
-| detector_input_size | 736 | model input resolution |
+| accelerator | auto | auto \| edgetpu \| xdna2 \| vulkan \| cpu (issue #25) |
+| models | {edgetpu: ...} | per-backend model paths |
+| detector_input_size | 736 | fallback input size; real shape is read from the model |
 
 **Model file:** place an Edge TPU-compiled text-detection model (e.g. DBNet
 int8, fully quantized, compiled with `edgetpu_compiler`) at

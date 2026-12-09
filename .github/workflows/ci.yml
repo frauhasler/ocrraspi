@@ -22,3 +22,12 @@ jobs:
         run: pytest -v
       - name: Integration smoke (real tesseract)
         run: pytest -v -m integration || true
+
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck (advisory, issue #26)
+        run: |
+          sudo apt-get update && sudo apt-get install -y shellcheck
+          shellcheck scripts/*.sh || echo "::warning::shellcheck findings - advisory only"
