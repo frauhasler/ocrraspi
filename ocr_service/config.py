@@ -1,10 +1,17 @@
+"""Typed, validated configuration (issue #19).
+
+Single source of defaults: this model. config.yaml is merged on top, then
+environment variables (prefix OCRRASPI_, e.g. OCRRASPI_PORT) override via
+pydantic-settings. Invalid values fail fast at startup with a clear
+ValidationError instead of being silently coerced.
+"""
 import logging
-import os
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Literal
 
 import yaml
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_CONFIG_PATH = "config.yaml"
 
@@ -15,21 +22,55 @@ DEFAULT_MODELS: Dict[str, str] = {
     # "vulkan": "models/dbnet_ncnn.param",    # issue #28
 }
 
+VALID_ACCELERATORS = ("auto", "edgetpu", "xdna2", "vulkan", "cpu")
+VALID_OUTPUT_MODES = ("text", "json")
+VALID_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
-@dataclass
-class Config:
+
+class Config(BaseSettings):
+    """Runtime configuration. Env overrides: OCRRASPI_<UPPER_FIELD>."""
+
+    model_config = SettingsConfigDict(env_prefix="OCRRASPI_", extra="ignore")
+
     host: str = "0.0.0.0"
-    port: int = 8000
+    port: int = Field(8000, ge=1, le=65535)
     languages: str = "deu+eng"
-    output_mode: str = "text"  # "text" | "json"
+    output_mode: Literal["text", "json"] = "text"
     output_dir: str = "./output"
-    max_upload_mb: int = 25
-    pdf_scale: float = 2.5
-    accelerator: str = "auto"  # auto|edgetpu|xdna2|vulkan|cpu
-    models: Dict[str, str] = field(default_factory=lambda: dict(DEFAULT_MODELS))
+    max_upload_mb: int = Field(25, gt=0)
+    pdf_scale: float = Field(2.5, gt=0)
+    accelerator: Literal["auto", "edgetpu", "xdna2", "vulkan", "cpu"] = "auto"
+    models: Dict[str, str] = Field(default_factory=lambda: dict(DEFAULT_MODELS))
     model_path: str = "models/dbnet_int8_edgetpu.tflite"  # legacy: edgetpu model
-    detector_input_size: int = 736
+    detector_input_size: int = Field(736, gt=0)
     log_level: str = "INFO"
+
+    @field_validator("languages")
+    @classmethod
+    def _validate_languages(cls, v: str) -> str:
+        v = v.strip()
+        if not v or not all(part.strip() for part in v.split("+")):
+            raise ValueError("languages must be '+'-separated, non-empty names")
+        return v
+
+    @field_validator("models")
+    @classmethod
+    def _validate_models(cls, v: Dict[str, str]) -> Dict[str, str]:
+        merged = dict(DEFAULT_MODELS)
+        merged.update(v or {})
+        unknown = set(merged) - {"edgetpu", "xdna2", "vulkan"}
+        if unknown:
+            raise ValueError(f"unknown model keys {sorted(unknown)}; "
+                             f"valid: edgetpu, xdna2, vulkan")
+        return merged
+
+    @field_validator("log_level")
+    @classmethod
+    def _validate_log_level(cls, v: str) -> str:
+        v = v.strip().upper()
+        if v not in VALID_LOG_LEVELS:
+            raise ValueError(f"log_level must be one of {VALID_LOG_LEVELS}")
+        return v
 
     @property
     def max_upload_bytes(self) -> int:
@@ -37,32 +78,18 @@ class Config:
 
 
 def load_config(path: str = DEFAULT_CONFIG_PATH) -> Config:
-    cfg = Config()
+    """yaml file -> env overrides (OCRRASPI_*) -> validated Config."""
+    data: Dict = {}
     p = Path(path)
     if p.exists():
         data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-        for k, v in data.items():
-            if hasattr(cfg, k) and v is not None:
-                if k == "models" and isinstance(v, dict):
-                    cfg.models = {**cfg.models, **v}
-                else:
-                    setattr(cfg, k, v)
-    # environment overrides: OCRRASPI_<UPPER_KEY>
-    for k in list(vars(cfg).keys()):
-        env = os.environ.get("OCRRASPI_" + k.upper())
-        if env is None:
-            continue
-        cur = getattr(cfg, k)
-        if isinstance(cur, dict):
-            continue  # dict overrides only via config.yaml
-        try:
-            if isinstance(cur, bool):
-                setattr(cfg, k, env.lower() in ("1", "true", "yes"))
-            else:
-                setattr(cfg, k, type(cur)(env))
-        except (TypeError, ValueError):
-            logging.getLogger(__name__).warning("Invalid env override %s=%s", k, env)
-    return cfg
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: config must be a mapping")
+    # merge models so the yaml only needs to list overrides (keep defaults)
+    models = dict(DEFAULT_MODELS)
+    models.update((data.get("models") or {}))
+    data["models"] = models
+    return Config(**data)  # env vars apply automatically; raises on invalid
 
 
 def setup_logging(cfg: Config) -> None:

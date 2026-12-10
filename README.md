@@ -115,7 +115,7 @@ curl http://<pi>:8000/health
 
 ## Configuration
 
-`config.yaml` (every value can be overridden with env var `OCRRASPI_<KEY>`):
+`config.yaml` (every value can be overridden with env var `OCRRASPI_<KEY>`; values are validated by pydantic - invalid config fails fast at startup):
 
 | key | default | description |
 | --- | --- | --- |
