@@ -32,6 +32,16 @@ class Config(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="OCRRASPI_", extra="ignore")
 
+    @classmethod
+    def settings_customise_sources(cls, settings_cls, init_settings,
+                                    env_settings, dotenv_settings,
+                                    file_secret_settings):
+        # precedence: environment (OCRRASPI_*) > init kwargs (= config.yaml
+        # values passed by load_config) > field defaults. Without this,
+        # constructor kwargs would silently win over env overrides.
+        return (env_settings, init_settings, dotenv_settings,
+                file_secret_settings)
+
     host: str = "0.0.0.0"
     port: int = Field(8000, ge=1, le=65535)
     languages: str = "deu+eng"
