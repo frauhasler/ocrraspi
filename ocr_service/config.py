@@ -49,6 +49,7 @@ class Config(BaseSettings):
     output_dir: str = "./output"
     max_upload_mb: int = Field(25, gt=0)
     pdf_scale: float = Field(2.5, gt=0)
+    max_workers: int = Field(2, ge=1)  # concurrent OCR worker threads (issue #20)
     accelerator: Literal["auto", "edgetpu", "xdna2", "vulkan", "cpu"] = "auto"
     models: Dict[str, str] = Field(default_factory=lambda: dict(DEFAULT_MODELS))
     model_path: str = "models/dbnet_int8_edgetpu.tflite"  # legacy: edgetpu model

@@ -6,6 +6,7 @@ output_mode: "text"      # text | json
 output_dir: "./output"
 max_upload_mb: 25
 pdf_scale: 2.5           # ~300 DPI equivalent
+max_workers: 2           # concurrent OCR worker threads; /health stays responsive (issue #20)
 accelerator: "auto"      # auto | edgetpu | xdna2 | vulkan | cpu (issue #25)
 models:
   edgetpu: "models/dbnet_int8_edgetpu.tflite"
