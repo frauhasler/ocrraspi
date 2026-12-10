@@ -35,6 +35,18 @@ def test_probe_backends_never_raises_and_reports_all():
     assert edgetpu["available"] is False  # model missing
 
 
+def test_invalid_accelerator_fails_fast():
+    # typed config (issue #19): invalid values raise at construction
+    import pytest
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        Config(accelerator="does-not-exist")
+
+
 def test_unknown_backend_falls_back():
-    det = create_detector(Config(accelerator="does-not-exist"))
+    # the registry guard itself stays covered for non-Config callers
+    from types import SimpleNamespace
+    det = create_detector(SimpleNamespace(
+        accelerator="does-not-exist", models={},
+        model_path="none", detector_input_size=736))
     assert det.name == "cpu"
