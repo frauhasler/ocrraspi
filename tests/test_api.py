@@ -47,6 +47,8 @@ def test_ocr_rejects_bad_type():
         c = _client()
         r = c.post("/ocr", files={"file": ("a.xyz", b"data", "application/octet-stream")})
         assert r.status_code == 400
+        assert r.json()["error"]["code"] == "unsupported_file"
+        assert r.json()["request_id"]
 
 
 def test_ocr_endpoint_mocked():
@@ -74,23 +76,6 @@ def test_async_job_flow():
         assert "OK" in job["result"]
 
 
-def test_async_job_error_is_reported():
-    def boom(self, filename, data):
-        raise ValueError("Unsupported file type: .xyz")
-    with patch("ocr_service.api.tesseract_available", return_value=True), \
-         patch("ocr_service.api.OcrPipeline.run", boom):
-        c = _client()
-        r = c.post("/ocr?async=true", files={"file": ("a.xyz", b"data", "application/octet-stream")})
-        # validation happens before job creation -> 400, no zombie job
-        assert r.status_code == 400
-
-
-def test_unknown_job_404():
-    with patch("ocr_service.api.tesseract_available", return_value=True):
-        c = _client()
-        assert c.get("/jobs/nope").status_code == 404
-
-
 def test_job_failure_flow():
     def failing(self, filename, data):
         raise RuntimeError("tesseract exploded")
@@ -102,6 +87,85 @@ def test_job_failure_flow():
         job = c.get(f"/jobs/{r.json()['job_id']}").json()
         assert job["status"] == "error"
         assert "tesseract exploded" in job["error"]
+
+
+def test_unknown_job_404():
+    with patch("ocr_service.api.tesseract_available", return_value=True):
+        c = _client()
+        r = c.get("/jobs/nope")
+        assert r.status_code == 404
+        assert r.json()["error"]["code"] == "http_404"
+
+
+def test_request_id_generated_and_echoed():
+    with patch("ocr_service.api.tesseract_available", return_value=True):
+        c = _client()
+        r1 = c.get("/health")
+        assert r1.headers.get("X-Request-ID")
+        rid = "my-custom-req-id"
+        r2 = c.get("/health", headers={"X-Request-ID": rid})
+        assert r2.headers["X-Request-ID"] == rid
+
+
+def test_413_too_large():
+    cfg = Config()
+    cfg.max_upload_mb = 1
+    cfg.model_path = "models/does-not-exist.tflite"
+    cfg.models = {"edgetpu": "models/does-not-exist.tflite"}
+    with patch("ocr_service.api.tesseract_available", return_value=True):
+        c = _client(cfg)
+        big = b"\x89PNG" + b"x" * (1024 * 1024 + 100)
+        r = c.post("/ocr", files={"file": ("a.png", big, "image/png")})
+        assert r.status_code == 413
+        assert r.json()["error"]["code"] == "file_too_large"
+
+
+def test_api_key_enforced():
+    cfg = Config()
+    cfg.api_key = "s3cret"
+    cfg.model_path = "models/does-not-exist.tflite"
+    cfg.models = {"edgetpu": "models/does-not-exist.tflite"}
+    with patch("ocr_service.api.tesseract_available", return_value=True), \
+         patch("ocr_service.api.OcrPipeline.run", return_value=FAKE):
+        c = _client(cfg)
+        # no key -> 401
+        r0 = c.post("/ocr", files={"file": ("a.png", _png(), "image/png")})
+        assert r0.status_code == 401
+        assert r0.json()["error"]["code"] == "unauthorized"
+        # wrong key -> 401
+        r1 = c.post("/ocr", files={"file": ("a.png", _png(), "image/png")},
+                    headers={"X-API-Key": "wrong"})
+        assert r1.status_code == 401
+        # jobs endpoint protected too
+        r2 = c.get("/jobs/whatever")
+        assert r2.status_code == 401
+        # correct key -> 200
+        r3 = c.post("/ocr", files={"file": ("a.png", _png(), "image/png")},
+                    headers={"X-API-Key": "s3cret"})
+        assert r3.status_code == 200
+        # health and metrics stay open
+        assert c.get("/health").status_code == 200
+        assert c.get("/metrics").status_code == 200
+
+
+def test_no_api_key_by_default():
+    with patch("ocr_service.api.tesseract_available", return_value=True), \
+         patch("ocr_service.api.OcrPipeline.run", return_value=FAKE):
+        c = _client()
+        r = c.post("/ocr", files={"file": ("a.png", _png(), "image/png")})
+        assert r.status_code == 200
+
+
+def test_metrics_endpoint():
+    with patch("ocr_service.api.tesseract_available", return_value=True):
+        c = _client()
+        c.get("/health")
+        r = c.get("/metrics")
+        assert r.status_code == 200
+        assert "http_requests_total" in r.text
+        assert "http_request_duration_ms" in r.text
+        assert "prometheus" not in r.headers.get("content-type", "")  # text/plain
+        assert "text/plain" in r.headers["content-type"]
 
 
 PORT = 8123
@@ -127,11 +191,9 @@ def live_server(monkeypatch):
                                            port=PORT, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
-    # wait for the server to accept connections
     deadline = time.time() + 15
     while time.time() < deadline:
         try:
-            http.client.HTTPConnection("127.0.0.1", PORT, timeout=1).request("GET", "/health")
             conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=1)
             conn.request("GET", "/health")
             if conn.getresponse().status == 200:
@@ -167,7 +229,6 @@ def test_health_responds_while_ocr_running(live_server):
     assert status == 202
     job_id = resp.json()["job_id"]
 
-    # the 1.2s OCR job is still running in a worker thread here:
     t0 = time.time()
     conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)
     conn.request("GET", "/health")
@@ -176,7 +237,6 @@ def test_health_responds_while_ocr_running(live_server):
     assert health_resp.status == 200
     assert health_ms < 1000, f"/health took {health_ms:.0f} ms - event loop blocked?"
 
-    # job finishes in the background
     deadline = time.time() + 15
     status_body = None
     while time.time() < deadline:

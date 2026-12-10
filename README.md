@@ -116,6 +116,15 @@ curl http://<pi>:8000/health
 # in a worker thread, so /health stays responsive even for large PDFs
 curl -F "file=@scan.pdf" "http://<pi>:8000/ocr?async=true"
 curl http://<pi>:8000/jobs/<job_id>    # status: queued|running|done|error + result
+
+# Prometheus metrics (request counters, latency histogram, OCR jobs, backend)
+curl http://<pi>:8000/metrics
+
+# every response carries an X-Request-ID header (echoed if you send your own);
+# all errors use one JSON shape: {"error": {"code", "message"}, "request_id"}
+#
+# optional auth: set api_key in config.yaml (or OCRRASPI_API_KEY) - then /ocr and
+# /jobs require header X-API-Key; /health and /metrics stay open
 ```
 
 ## Configuration
@@ -134,6 +143,7 @@ curl http://<pi>:8000/jobs/<job_id>    # status: queued|running|done|error + res
 | models | {edgetpu: ...} | per-backend model paths |
 | detector_input_size | 736 | fallback input size; real shape is read from the model |
 | max_workers | 2 | concurrent OCR worker threads (issue #20) |
+| api_key | "" | if set, /ocr and /jobs require header X-API-Key (issue #23) |
 
 **Model file:** place an Edge TPU-compiled text-detection model (e.g. DBNet
 int8, fully quantized, compiled with `edgetpu_compiler`) at
