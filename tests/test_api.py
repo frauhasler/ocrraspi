@@ -48,6 +48,8 @@ def test_ocr_rejects_bad_type():
         c = _client()
         r = c.post("/ocr", files={"file": ("a.xyz", b"data", "application/octet-stream")})
         assert r.status_code == 400
+        assert r.json()["error"]["code"] == "unsupported_file"
+        assert r.json()["request_id"]
 
 
 def test_ocr_endpoint_mocked():
@@ -89,7 +91,43 @@ def test_async_job_error_is_reported():
 def test_unknown_job_404():
     with patch("ocr_service.api.tesseract_available", return_value=True):
         c = _client()
-        assert c.get("/jobs/nope").status_code == 404
+        r = c.get("/jobs/nope")
+        assert r.status_code == 404
+        assert r.json()["error"]["code"] == "http_404"
+
+
+def test_request_id_generated_and_echoed():
+    with patch("ocr_service.api.tesseract_available", return_value=True):
+        c = _client()
+        r1 = c.get("/health")
+        assert r1.headers.get("X-Request-ID")
+        rid = "my-custom-req-id"
+        r2 = c.get("/health", headers={"X-Request-ID": rid})
+        assert r2.headers["X-Request-ID"] == rid
+
+
+def test_413_too_large():
+    cfg = Config()
+    cfg.max_upload_mb = 1
+    cfg.model_path = "models/does-not-exist.tflite"
+    cfg.models = {"edgetpu": "models/does-not-exist.tflite"}
+    with patch("ocr_service.api.tesseract_available", return_value=True):
+        c = _client(cfg)
+        big = b"\x89PNG" + b"x" * (1024 * 1024 + 100)
+        r = c.post("/ocr", files={"file": ("a.png", big, "image/png")})
+        assert r.status_code == 413
+        assert r.json()["error"]["code"] == "file_too_large"
+
+
+def test_metrics_endpoint():
+    with patch("ocr_service.api.tesseract_available", return_value=True):
+        c = _client()
+        c.get("/health")
+        r = c.get("/metrics")
+        assert r.status_code == 200
+        assert "http_requests_total" in r.text
+        assert "http_request_duration_ms" in r.text
+        assert "text/plain" in r.headers["content-type"]
 
 
 def test_job_failure_flow():
