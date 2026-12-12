@@ -116,6 +116,12 @@ curl http://<pi>:8000/health
 # in a worker thread, so /health stays responsive even for large PDFs
 curl -F "file=@scan.pdf" "http://<pi>:8000/ocr?async=true"
 curl http://<pi>:8000/jobs/<job_id>    # status: queued|running|done|error + result
+
+# Prometheus metrics (request counters, latency histogram, OCR jobs, backend)
+curl http://<pi>:8000/metrics
+
+# every response carries an X-Request-ID header (echoed if you send your own);
+# all errors use one JSON shape: {"error": {"code", "message"}, "request_id"}
 ```
 
 ## Configuration
