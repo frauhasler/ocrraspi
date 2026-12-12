@@ -104,12 +104,22 @@ def test_job_failure_flow():
         assert "tesseract exploded" in job["error"]
 
 
-PORT = 8123
+def _free_port() -> int:
+    """Ask the OS for a currently unused port (bind port 0, read it, close)."""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 @pytest.fixture()
 def live_server(monkeypatch):
-    """Real uvicorn server in a thread, with a deliberately slow pipeline."""
+    """Real uvicorn server in a thread, with a deliberately slow pipeline.
+
+    Integration test territory: real sockets, real server, timing assertions.
+    Marked 'integration' so the default unit run skips it (CI runs it in the
+    separate 'pytest -m integration' step).
+    """
     import uvicorn
     from ocr_service.api import create_app as build
 
@@ -123,16 +133,17 @@ def live_server(monkeypatch):
     cfg = Config()
     cfg.model_path = "models/does-not-exist.tflite"
     cfg.models = {"edgetpu": "models/does-not-exist.tflite"}
+    port_holder = {"port": _free_port()}
     server = uvicorn.Server(uvicorn.Config(build(cfg), host="127.0.0.1",
-                                           port=PORT, log_level="warning"))
+                                           port=port_holder["port"],
+                                           log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     # wait for the server to accept connections
     deadline = time.time() + 15
     while time.time() < deadline:
         try:
-            http.client.HTTPConnection("127.0.0.1", PORT, timeout=1).request("GET", "/health")
-            conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=1)
+            conn = http.client.HTTPConnection("127.0.0.1", port_holder["port"], timeout=1)
             conn.request("GET", "/health")
             if conn.getresponse().status == 200:
                 break
@@ -140,12 +151,12 @@ def live_server(monkeypatch):
             time.sleep(0.1)
     else:
         pytest.fail("test server did not start")
-    yield server
+    yield port_holder["port"]
     server.should_exit = True
     thread.join(timeout=5)
 
 
-def _post_async_job():
+def _post_async_job(port):
     boundary = "ocrtptest"
     body = (
         "--" + boundary + "\r\n"
@@ -154,22 +165,24 @@ def _post_async_job():
     ).encode() + _png() + (
         "\r\n--" + boundary + "--\r\n"
     ).encode()
-    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=30)
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
     conn.request("POST", "/ocr?async=true", body=body,
                  headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
     resp = conn.getresponse()
     return resp, resp.status
 
 
+@pytest.mark.integration
 def test_health_responds_while_ocr_running(live_server):
     """Issue #20 acceptance: /health answers while an OCR job is running."""
-    resp, status = _post_async_job()
+    port = live_server
+    resp, status = _post_async_job(port)
     assert status == 202
     job_id = resp.json()["job_id"]
 
     # the 1.2s OCR job is still running in a worker thread here:
     t0 = time.time()
-    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     conn.request("GET", "/health")
     health_resp = conn.getresponse()
     health_ms = (time.time() - t0) * 1000
@@ -180,7 +193,7 @@ def test_health_responds_while_ocr_running(live_server):
     deadline = time.time() + 15
     status_body = None
     while time.time() < deadline:
-        conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         conn.request("GET", f"/jobs/{job_id}")
         status_body = conn.getresponse().json()
         if status_body["status"] in ("done", "error"):
