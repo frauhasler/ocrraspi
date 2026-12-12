@@ -111,6 +111,11 @@ curl -F "file=@scan.png" "http://<pi>:8000/ocr?output_mode=json&save=true"
 
 # health / hardware status
 curl http://<pi>:8000/health
+
+# async mode (issue #20): returns 202 immediately with a job id; the OCR runs
+# in a worker thread, so /health stays responsive even for large PDFs
+curl -F "file=@scan.pdf" "http://<pi>:8000/ocr?async=true"
+curl http://<pi>:8000/jobs/<job_id>    # status: queued|running|done|error + result
 ```
 
 ## Configuration
@@ -128,6 +133,7 @@ curl http://<pi>:8000/health
 | accelerator | auto | auto \| edgetpu \| xdna2 \| vulkan \| cpu (issue #25) |
 | models | {edgetpu: ...} | per-backend model paths |
 | detector_input_size | 736 | fallback input size; real shape is read from the model |
+| max_workers | 2 | concurrent OCR worker threads (issue #20) |
 
 **Model file:** place an Edge TPU-compiled text-detection model (e.g. DBNet
 int8, fully quantized, compiled with `edgetpu_compiler`) at
