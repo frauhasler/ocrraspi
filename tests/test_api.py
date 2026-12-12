@@ -1,5 +1,6 @@
 from unittest.mock import patch
 import io
+import json
 import time
 import http.client
 import threading
@@ -178,7 +179,7 @@ def test_health_responds_while_ocr_running(live_server):
     port = live_server
     resp, status = _post_async_job(port)
     assert status == 202
-    job_id = resp.json()["job_id"]
+    job_id = json.loads(resp.read())["job_id"]
 
     # the 1.2s OCR job is still running in a worker thread here:
     t0 = time.time()
@@ -195,7 +196,7 @@ def test_health_responds_while_ocr_running(live_server):
     while time.time() < deadline:
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         conn.request("GET", f"/jobs/{job_id}")
-        status_body = conn.getresponse().json()
+        status_body = json.loads(conn.getresponse().read())
         if status_body["status"] in ("done", "error"):
             break
         time.sleep(0.1)
