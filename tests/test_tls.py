@@ -30,9 +30,15 @@ def _make_keystore(tmp_path, password=b"secret"):
             .not_valid_before(now)
             .not_valid_after(now + datetime.timedelta(days=1))
             .sign(key, hashes.SHA256()))
+    # BestAvailableEncryption rejects empty passwords; a password-less
+    # keystore (as created by openssl -passout pass:) is NoEncryption.
+    if password:
+        encryption = serialization.BestAvailableEncryption(password)
+    else:
+        encryption = serialization.NoEncryption()
     blob = pkcs12.serialize_key_and_certificates(
         name=b"ocrraspi", key=key, cert=cert, cas=None,
-        encryption_algorithm=serialization.BestAvailableEncryption(password))
+        encryption_algorithm=encryption)
     p = tmp_path / "test.p12"
     p.write_bytes(blob)
     return p
