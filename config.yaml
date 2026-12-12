@@ -13,4 +13,6 @@ models:
   # xdna2:  "models/dbnet_xdna2.onnx"     # issue #27 (ONNX Runtime + VitisAI EP)
   # vulkan: "models/dbnet_ncnn.param"     # issue #28 (ncnn/Vulkan)
 detector_input_size: 736  # fallback input size; the real shape is read from the model
+preprocess: false         # auto-rotate (tesseract OSD) + deskew before OCR (issue #21)
+preprocess_denoise: false  # additionally denoise + CLAHE contrast (slow, for photos)
 log_level: "INFO"

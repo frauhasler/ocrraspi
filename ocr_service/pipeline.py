@@ -4,6 +4,7 @@ import time
 from typing import Dict, List, Optional
 
 from ocr_service.detection import BaseDetector, create_detector
+from ocr_service.preprocess import Preprocessor
 from ocr_service.recognizer import recognize_region
 
 logger = logging.getLogger(__name__)
@@ -16,6 +17,7 @@ class OcrPipeline:
     def __init__(self, config, detector: Optional[BaseDetector] = None):
         self.cfg = config
         self.detector = detector or create_detector(config)
+        self.preprocessor = Preprocessor(config)
 
     def engine(self) -> str:
         return f"{self.detector.name}+tesseract" if self.detector.available() \
@@ -38,6 +40,8 @@ class OcrPipeline:
 
         pages: List[Dict] = []
         for page_no, image in pages_iter:
+            if self.preprocessor.enabled:
+                image = self.preprocessor.process(image)
             pages.append(self._ocr_page(page_no, image))
         pages.sort(key=lambda p: p["page"])
         return {

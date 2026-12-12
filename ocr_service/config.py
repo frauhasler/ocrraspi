@@ -54,6 +54,8 @@ class Config(BaseSettings):
     models: Dict[str, str] = Field(default_factory=lambda: dict(DEFAULT_MODELS))
     model_path: str = "models/dbnet_int8_edgetpu.tflite"  # legacy: edgetpu model
     detector_input_size: int = Field(736, gt=0)
+    preprocess: bool = False         # auto-rotate (OSD) + deskew before OCR (issue #21)
+    preprocess_denoise: bool = False  # additionally denoise + CLAHE (slow, for photos)
     log_level: str = "INFO"
 
     @field_validator("languages")

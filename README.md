@@ -157,6 +157,15 @@ curl http://<pi>:8000/metrics
 | models | {edgetpu: ...} | per-backend model paths |
 | detector_input_size | 736 | fallback input size; real shape is read from the model |
 | max_workers | 2 | concurrent OCR worker threads (issue #20) |
+| preprocess | false | auto-rotate (tesseract OSD) + deskew before OCR (issue #21) |
+| preprocess_denoise | false | additionally denoise + CLAHE contrast (slow, for photos) |
+
+**Preprocessing (issue #21):** with `preprocess: true` each page is auto-rotated
+(Tesseract OSD, only when orientation confidence is high) and deskewed
+(OpenCV text-mask angle, capped at +/-15 deg). Typical added latency on a
+Pi 5: OSD ~0.2-0.5 s per page, deskew ~50-150 ms. `preprocess_denoise`
+adds denoising + CLAHE contrast (roughly 0.5-1 s per page) and is only worth
+it for photos, not clean scans.
 
 **Model file:** place an Edge TPU-compiled text-detection model (e.g. DBNet
 int8, fully quantized, compiled with `edgetpu_compiler`) at
