@@ -18,7 +18,7 @@ DEFAULT_CONFIG_PATH = "config.yaml"
 DEFAULT_MODELS: Dict[str, str] = {
     # per-backend model paths (formats differ per accelerator, issue #25)
     "edgetpu": "models/dbnet_int8_edgetpu.tflite",
-    # "xdna2":  "models/dbnet_xdna2.onnx",    # issue #27
+    "xdna2": "models/dbnet_xdna2.onnx",
     # "vulkan": "models/dbnet_ncnn.param",    # issue #28
 }
 
