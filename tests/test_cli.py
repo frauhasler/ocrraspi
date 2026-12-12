@@ -54,14 +54,11 @@ def test_main_runs_uvicron_with_config(tmp_path, monkeypatch):
     monkeypatch.setenv("OCRRASPI_MODEL_PATH", "models/does-not-exist.tflite")
     captured = {}
 
-    import ocr_service.cli as cli
-
     def fake_run(app, host=None, port=None, log_level=None):
         captured["host"], captured["port"] = host, port
 
-    with patch.object(cli.uvicorn, "run", fake_run), \
-         patch.object(cli.uvicorn, "Config", create=True):
-        # uvicorn.run is patched; ensure the import inside main() succeeds
+    # cli.main() imports uvicorn lazily, so patch the module attribute itself
+    with patch("uvicorn.run", fake_run):
         rc = main(["--config", str(p), "--host", "127.0.0.1"])
     assert rc == 0
     assert captured["host"] == "127.0.0.1"
