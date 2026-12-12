@@ -63,16 +63,16 @@ def test_osd_failure_returns_input():
 
 
 def _skewed_text_image(angle_deg=7):
-    """White image with a long black bar rotated by angle_deg (text stand-in)."""
-    import cv2
+    """White image with a long black bar tilted by angle_deg (text stand-in).
+
+    The bar is drawn horizontally and the whole image is rotated with PIL
+    (expand=True, white fill), so the bar is never clipped - unlike a
+    warpAffine into a bar-sized canvas, which truncates the rotated bar.
+    """
     canvas = np.full((300, 800), 255, dtype=np.uint8)
-    bar = np.full((20, 700), 255, dtype=np.uint8)  # white-on-white is invisible
-    M = cv2.getRotationMatrix2D((350, 10), angle_deg, 1.0)
-    bar = cv2.warpAffine(bar, M, (700, 20))
-    x0, y0 = 50, 140
-    canvas[y0:y0 + 20, x0:x0 + 700] = np.minimum(
-        canvas[y0:y0 + 20, x0:x0 + 700], 255 - bar)  # bar=255 -> black
-    return Image.fromarray(canvas)
+    canvas[140:160, 50:750] = 0  # horizontal black bar
+    return Image.fromarray(canvas).rotate(
+        angle_deg, expand=True, resample=Image.BICUBIC, fillcolor=255)
 
 
 def _measured_angle(img):
