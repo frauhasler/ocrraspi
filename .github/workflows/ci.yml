@@ -15,9 +15,9 @@ jobs:
           python-version: "3.11"
       - name: Install tesseract
         run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-deu libtesseract-dev
-      - name: Install deps
+      - name: Install package + test deps (issue #24)
         run: |
-          pip install -r requirements.txt
+          pip install -e ".[test]"
       - name: Run tests
         run: pytest -v
       - name: Integration smoke (real tesseract)

@@ -10,9 +10,10 @@ APPHOME="/opt/ocrraspi"
 APPHOST="0.0.0.0"
 APPPORT=8000
 
-# uvicorn must run from the app dir: ocr_service package, config.yaml, models/
-if [ ! -x "$APPHOME/.venv/bin/uvicorn" ]; then
-  echo "ERROR: $APPHOME/.venv/bin/uvicorn not found - run scripts/install.sh first." >&2
+# the ocrraspi console entry point reads config.yaml itself (issue #24);
+# run from the app dir so relative paths (models/, output/) resolve
+if [ ! -x "$APPHOME/.venv/bin/ocrraspi" ]; then
+  echo "ERROR: $APPHOME/.venv/bin/ocrraspi not found - run scripts/install.sh first." >&2
   exit 1
 fi
 cd "$APPHOME"
@@ -26,5 +27,5 @@ if ! mkdir -p "$APPHOME/log" 2>/dev/null || ! touch "$LOGFILE" 2>/dev/null; then
 fi
 
 echo "== starting ocrraspi on $APPHOST:$APPPORT (log: $LOGFILE) =="
-"$APPHOME/.venv/bin/uvicorn" ocr_service.api:app \
-  --host "$APPHOST" --port "$APPPORT" 2>&1 | tee -a "$LOGFILE"
+"$APPHOME/.venv/bin/ocrraspi" --host "$APPHOST" --port "$APPPORT" \
+  2>&1 | tee -a "$LOGFILE"
