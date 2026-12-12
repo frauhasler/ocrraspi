@@ -1,5 +1,4 @@
 """Preprocessor tests (issue #21)."""
-import math
 from unittest.mock import patch
 
 import numpy as np
@@ -7,7 +6,7 @@ import pytest
 from PIL import Image
 
 from ocr_service.config import Config
-from ocr_service.preprocess import Preprocessor
+from ocr_service.preprocess import Preprocessor, _mask_angle
 
 
 def _img(w=400, h=200):
@@ -67,28 +66,24 @@ def _skewed_text_image(angle_deg=7):
     """White image with a long black bar rotated by angle_deg (text stand-in)."""
     import cv2
     canvas = np.full((300, 800), 255, dtype=np.uint8)
-    h, w = canvas.shape
-    bar = np.zeros((20, 700), dtype=np.uint8)
+    bar = np.full((20, 700), 255, dtype=np.uint8)  # white-on-white is invisible
     M = cv2.getRotationMatrix2D((350, 10), angle_deg, 1.0)
     bar = cv2.warpAffine(bar, M, (700, 20))
     x0, y0 = 50, 140
     canvas[y0:y0 + 20, x0:x0 + 700] = np.minimum(
-        canvas[y0:y0 + 20, x0:x0 + 700], 255 - bar)
+        canvas[y0:y0 + 20, x0:x0 + 700], 255 - bar)  # bar=255 -> black
     return Image.fromarray(canvas)
 
 
 def _measured_angle(img):
+    """CCW-positive tilt (deg) of the dark structure, via the same PCA helper."""
     import cv2
     gray = np.asarray(img.convert("L"))
     mask = cv2.threshold(gray, 0, 255,
                          cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
     coords = cv2.findNonZero(mask)
-    # OpenCV 5.x: minAreaRect needs CV_32F/CV_32S points (convexHull assert)
-    points = coords.reshape(-1, 2).astype(np.float32)
-    angle = cv2.minAreaRect(points)[-1]
-    if angle < -45:
-        angle += 90
-    return angle
+    assert coords is not None, "test image has no dark structure"
+    return _mask_angle(coords.reshape(-1, 2).astype(np.float64))
 
 
 def test_deskew_corrects_skew():

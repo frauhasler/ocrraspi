@@ -10,12 +10,33 @@ Enabled via config `preprocess: true`; stage 3 additionally needs
 `preprocess_denoise: true`. Applied operations and latency are logged.
 """
 import logging
+import math
 import time
 from typing import List
 
 from PIL import Image
 
 logger = logging.getLogger(__name__)
+
+
+def _mask_angle(points):
+    """Skew angle (deg, CCW-positive) of a point cloud via PCA.
+
+    Conventions:
+    - image coords are x right, y down, so a bar tilted up to the right
+      (visually counter-clockwise) has a negative-slope principal axis and
+      yields a POSITIVE angle here.
+    - independent of the cv2.minAreaRect angle convention, which changed
+      between OpenCV 4.4 ([-90, 0)) and 4.5+ ((0, 90]).
+    """
+    import numpy as np
+    d = points - points.mean(axis=0)
+    cov = d.T @ d
+    evals, evecs = np.linalg.eigh(cov)
+    v = evecs[:, int(np.argmax(evals))]
+    if v[0] < 0:
+        v = -v
+    return math.degrees(math.atan2(-v[1], v[0]))
 
 
 class Preprocessor:
@@ -83,20 +104,17 @@ class Preprocessor:
         coords = cv2.findNonZero(mask)
         if coords is None or len(coords) < 50:
             return image  # not enough structure to estimate an angle
-        # OpenCV 5.x: minAreaRect routes through convexHull, which only
-        # accepts CV_32F/CV_32S points; findNonZero may return another dtype.
-        points = coords.reshape(-1, 2).astype(np.float32)
-        angle = cv2.minAreaRect(points)[-1]
-        if angle < -45:
-            angle += 90  # cv2 angle convention: fold into [-45, 45)
+        points = coords.reshape(-1, 2).astype(np.float64)
+        angle = _mask_angle(points)
         if abs(angle) < 0.5:
             return image  # already straight
         if abs(angle) > 15:
             # more than a skew - probably rotation or a pattern we should
             # not touch (OSD already handled real rotations)
             return image
-        image = image.rotate(angle, expand=True,
-                             resample=Image.BICUBIC)
+        # angle is CCW-positive; correcting the tilt needs the opposite rotation
+        image = image.rotate(-angle, expand=True, resample=Image.BICUBIC,
+                             fillcolor=(255,) * len(image.getbands()))
         ops.append(f"deskew {-angle:.1f}deg")
         return image
 
