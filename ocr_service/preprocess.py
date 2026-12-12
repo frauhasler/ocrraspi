@@ -83,7 +83,10 @@ class Preprocessor:
         coords = cv2.findNonZero(mask)
         if coords is None or len(coords) < 50:
             return image  # not enough structure to estimate an angle
-        angle = cv2.minAreaRect(coords)[-1]
+        # OpenCV 5.x: minAreaRect routes through convexHull, which only
+        # accepts CV_32F/CV_32S points; findNonZero may return another dtype.
+        points = coords.reshape(-1, 2).astype(np.float32)
+        angle = cv2.minAreaRect(points)[-1]
         if angle < -45:
             angle += 90  # cv2 angle convention: fold into [-45, 45)
         if abs(angle) < 0.5:

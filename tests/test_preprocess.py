@@ -83,7 +83,9 @@ def _measured_angle(img):
     mask = cv2.threshold(gray, 0, 255,
                          cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
     coords = cv2.findNonZero(mask)
-    angle = cv2.minAreaRect(coords)[-1]
+    # OpenCV 5.x: minAreaRect needs CV_32F/CV_32S points (convexHull assert)
+    points = coords.reshape(-1, 2).astype(np.float32)
+    angle = cv2.minAreaRect(points)[-1]
     if angle < -45:
         angle += 90
     return angle
