@@ -14,16 +14,33 @@ If no TPU or model is available, the service automatically falls back to classic
 ## Architecture
 
 ```
-            +-----------+     +----------------+     +---------------+
- upload --> | FastAPI    | --> | PDF -> images  | --> | TPU detector  |
-            | /ocr,      |     | (pypdfium2)    |     | (Edge TPU)    |
-            | /health   |     +----------------+     +-------+-------+
-            +-----------+                                   | regions
-                  ^                                          v
-                  |                                 +---------------+
-                  +--------- text / JSON --------- | Tesseract OCR |
-                     (response + optional save)   | (deu+eng)     |
-                                                  +---------------+
+            +-----------+   +----------------+
+ upload --> | FastAPI    |   | /jobs/{id}     |  (async mode: 202 + polling)
+            | /ocr       |   +----------------+
+            | /jobs      |
+            | /metrics   |        OCR never blocks the event loop:
+            | /health    |        worker threads, bounded by max_workers
+            +-----------+
+                  |
+                  v
+            +----------------+     +-------------------------------+
+            | PDF -> images  |     | detector backend registry      |
+            | (pypdfium2)    |     | (runtime hardware discovery)   |
+            +----------------+     +-------------------------------+
+                   |                 |  auto-priority:               |
+                   v                 v  edgetpu -> xdna2 -> vulkan -> cpu
+            +----------------------------+
+            | detection backend          |  per-backend model, normalized
+            | (prob map -> regions)      |  prob-map contract, shared
+            +----------------------------+  postprocess, per-request fallback
+                   |
+                   v
+            +---------------+
+            | Tesseract OCR |  (deu+eng, per region)
+            +---------------+
+                   |
+                   v
+            text / JSON (+ optional save), request id on every response
 ```
 
 ## Requirements
