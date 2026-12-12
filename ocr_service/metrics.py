@@ -29,10 +29,16 @@ class Metrics:
         with self._lock:
             self._latency_count += 1
             self._latency_sum += duration_ms
+            # record into exactly ONE band; render() builds the cumulative
+            # buckets. Incrementing every matching band here (and cumulating
+            # again in render) would double-count.
             for i, bound in enumerate(LATENCY_BUCKETS_MS):
                 if duration_ms <= bound:
                     self._latency_buckets[i] += 1
-            self._latency_buckets[-1] += 1  # +Inf
+                    break
+            else:
+                # above the largest bound -> +Inf band only
+                self._latency_buckets[-1] += 1
 
     def inc_job(self, status: str) -> None:
         with self._lock:
@@ -58,8 +64,9 @@ class Metrics:
                 cumulative += self._latency_buckets[i]
                 lines.append(f'http_request_duration_ms_bucket{{le="{bound}"}} '
                              f'{cumulative}')
+            cumulative += self._latency_buckets[-1]  # overflow band
             lines.append(f'http_request_duration_ms_bucket{{le="+Inf"}} '
-                         f'{self._latency_count}')
+                         f'{cumulative}')
             lines.append(f"http_request_duration_ms_sum {self._latency_sum:.3f}")
             lines.append(f"http_request_duration_ms_count {self._latency_count}")
             lines.append("# HELP ocr_jobs_total OCR jobs by status.")
