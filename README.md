@@ -159,6 +159,12 @@ curl http://<pi>:8000/metrics
 | max_workers | 2 | concurrent OCR worker threads (issue #20) |
 | preprocess | false | auto-rotate (tesseract OSD) + deskew before OCR (issue #21) |
 | preprocess_denoise | false | additionally denoise + CLAHE contrast (slow, for photos) |
+| tls_enabled | false | serve HTTPS on tls_port from the PKCS#12 keystore (issue #41) |
+| tls_port | 8443 | HTTPS listener port (issue #41) |
+| tls_keystore | certs/ocrraspi.p12 | local PKCS#12 keystore with key + certificate |
+| tls_keystore_password | (empty) | keystore password; env override OCRRASPI_TLS_KEYSTORE_PASSWORD, never logged |
+| tls_min_version | TLSv1.2 | TLSv1.2 \| TLSv1.3 (issue #41) |
+| tls_only | false | true: disable the plain HTTP listener (needs tls_enabled) |
 
 **Preprocessing (issue #21):** with `preprocess: true` each page is auto-rotated
 (Tesseract OSD, only when orientation confidence is high) and deskewed
@@ -166,6 +172,23 @@ curl http://<pi>:8000/metrics
 Pi 5: OSD ~0.2-0.5 s per page, deskew ~50-150 ms. `preprocess_denoise`
 adds denoising + CLAHE contrast (roughly 0.5-1 s per page) and is only worth
 it for photos, not clean scans.
+
+**HTTPS / TLS (issue #41):** with `tls_enabled: true` the service serves HTTPS
+on `tls_port` from a local PKCS#12 keystore (`tls_keystore`); the plain HTTP
+listener stays on `port` unless `tls_only: true`. Create the keystore with:
+
+```bash
+mkdir -p certs
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+    -keyout key.pem -out cert.pem -subj "/CN=ocrraspi"
+openssl pkcs12 -export -inkey key.pem -in cert.pem \
+    -out certs/ocrraspi.p12 -passout pass:<keystore-password>
+rm key.pem
+```
+
+Set the password in production via the environment
+(`OCRRASPI_TLS_KEYSTORE_PASSWORD`), not in config.yaml. A missing keystore or
+wrong password fails fast at startup - never a silent plain-HTTP fallback.
 
 **Model file:** place an Edge TPU-compiled text-detection model (e.g. DBNet
 int8, fully quantized, compiled with `edgetpu_compiler`) at

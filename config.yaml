@@ -15,4 +15,12 @@ models:
 detector_input_size: 736  # fallback input size; the real shape is read from the model
 preprocess: false         # auto-rotate (tesseract OSD) + deskew before OCR (issue #21)
 preprocess_denoise: false  # additionally denoise + CLAHE contrast (slow, for photos)
+
+# TLS / HTTPS (issue #41) - the keystore stays a local PKCS#12 file;
+# set the password via env var in production: OCRRASPI_TLS_KEYSTORE_PASSWORD
+tls_enabled: false            # true: serve HTTPS on tls_port from the PKCS#12 keystore
+tls_port: 8443
+tls_keystore: "certs/ocrraspi.p12"
+tls_min_version: "TLSv1.2"    # TLSv1.2 | TLSv1.3
+tls_only: false              # true: disable the plain HTTP listener (needs tls_enabled)
 log_level: "INFO"
