@@ -91,7 +91,8 @@ def test_vulkan_contract_with_fake_ncnn(fake_ncnn, tmp_path):
     param = tmp_path / "dbnet_ncnn.param"
     param.write_bytes(b"fake-param")
     (tmp_path / "dbnet_ncnn.bin").write_bytes(b"fake-bin")
-    det = VulkanDetector(Config(), model_path=str(param))
+    # small input so the fake blob survives the resize into image coords
+    det = VulkanDetector(Config(), model_path=str(param), input_size=32)
     assert det.available() is True
     assert det._net.opt.use_vulkan_compute is True
     img = _image()
