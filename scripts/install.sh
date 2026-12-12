@@ -198,6 +198,10 @@ if ! sudo "$INSTALL_DIR/.venv/bin/pip" install --extra-index-url "$GOOGLE_CORAL_
   echo "WARN: tflite_runtime could not be installed - TPU detection unavailable (fallback OCR)." >&2
 fi
 
+# install the ocrraspi package (console entry point 'ocrraspi', issue #24);
+# --no-deps because the requirements above are already pinned & installed
+sudo "$INSTALL_DIR/.venv/bin/pip" install --no-deps "$INSTALL_DIR"
+
 # we only want to start up the service manually
 # 5. systemd service (unit already points LD_LIBRARY_PATH to $EDGETPU_HOME/lib)
 #sudo cp "$INSTALL_DIR/scripts/ocrraspi.service" /etc/systemd/system/ocrraspi.service

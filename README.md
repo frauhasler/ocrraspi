@@ -146,16 +146,24 @@ int8, fully quantized, compiled with `edgetpu_compiler`) at
 `models/dbnet_int8_edgetpu.tflite`. Without it the service runs in fallback
 mode (full-page Tesseract), which works but is slower.
 
-## Development
+## Running locally / Development
+
+The service is an installable package (issue #24):
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt
-pytest -v
-uvicorn ocr_service.api:app --reload
+pip install -e ".[test]"      # package + test deps
+ocrraspi                      # run the service (config.yaml + env overrides)
+ocrraspi --host 127.0.0.1 --port 8000 --log-level DEBUG
+python -m ocr_service         # alias
+uvicorn ocr_service.api:app --reload   # dev mode with auto-reload
+pytest -v                     # unit tests
+pytest -v -m integration      # integration tests (needs tesseract, sockets)
 ```
 
 Unit tests run anywhere (mocked); integration tests need tesseract installed.
+Dependency metadata lives in `pyproject.toml`; `requirements.txt` mirrors it
+for the on-device installer - keep both in sync when adding dependencies.
 
 ## License
 
