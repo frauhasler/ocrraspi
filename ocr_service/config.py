@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Dict, Literal
 
 import yaml
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_CONFIG_PATH = "config.yaml"
@@ -56,6 +56,13 @@ class Config(BaseSettings):
     detector_input_size: int = Field(736, gt=0)
     preprocess: bool = False         # auto-rotate (OSD) + deskew before OCR (issue #21)
     preprocess_denoise: bool = False  # additionally denoise + CLAHE (slow, for photos)
+    # -- TLS / HTTPS (issue #41): keystore stays a local PKCS#12 file --
+    tls_enabled: bool = False
+    tls_port: int = Field(8443, ge=1, le=65535)
+    tls_keystore: str = "certs/ocrraspi.p12"
+    tls_keystore_password: SecretStr = SecretStr("")  # env: OCRRASPI_TLS_KEYSTORE_PASSWORD
+    tls_min_version: str = "TLSv1.2"  # TLSv1.2 | TLSv1.3
+    tls_only: bool = False  # true: disable the plain HTTP listener
     log_level: str = "INFO"
 
     @field_validator("languages")
@@ -76,6 +83,21 @@ class Config(BaseSettings):
             raise ValueError(f"unknown model keys {sorted(unknown)}; "
                              f"valid: edgetpu, xdna2, vulkan")
         return merged
+
+    @field_validator("tls_min_version")
+    @classmethod
+    def _validate_tls_min_version(cls, v: str) -> str:
+        v = v.strip()
+        if v not in ("TLSv1.2", "TLSv1.3"):
+            raise ValueError("tls_min_version must be TLSv1.2 or TLSv1.3")
+        return v
+
+    @field_validator("tls_only")
+    @classmethod
+    def _validate_tls_only(cls, v: bool, info) -> bool:
+        if v and not info.data.get("tls_enabled"):
+            raise ValueError("tls_only requires tls_enabled: true")
+        return v
 
     @field_validator("log_level")
     @classmethod
