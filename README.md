@@ -234,6 +234,12 @@ pytest -v -m integration      # integration tests (needs tesseract, sockets)
 ```
 
 Unit tests run anywhere (mocked); integration tests need tesseract installed.
+CI requires at least 80% total coverage. Run the same check locally with:
+
+```bash
+pytest -v --cov=ocr_service --cov-report=term-missing --cov-report=xml --cov-fail-under=80
+```
+
 Dependency metadata lives in `pyproject.toml`; `requirements.txt` mirrors it
 for the on-device installer - keep both in sync when adding dependencies.
 
