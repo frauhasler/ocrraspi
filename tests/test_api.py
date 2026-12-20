@@ -1,6 +1,7 @@
 from unittest.mock import patch
 import io
 import json
+import logging
 import time
 import http.client
 import threading
@@ -59,6 +60,53 @@ def test_ocr_endpoint_mocked():
         r = c.post("/ocr?output_mode=text", files={"file": ("a.png", _png(), "image/png")})
         assert r.status_code == 200
         assert "OK" in r.text
+
+
+def test_rate_limit_disabled_by_default():
+    with patch("ocr_service.api.tesseract_available", return_value=True), \
+         patch("ocr_service.api.OcrPipeline.run", return_value=FAKE):
+        c = _client()
+        for _ in range(2):
+            r = c.post("/ocr", files={"file": ("a.png", _png(), "image/png")})
+            assert r.status_code == 200
+
+
+def test_ocr_rate_limit_response_metrics_and_logging(caplog):
+    cfg = Config(rate_limit_enabled=True, rate_limit_ocr_per_minute=1,
+                 rate_limit_ocr_per_hour=10)
+    with patch("ocr_service.api.tesseract_available", return_value=True), \
+         patch("ocr_service.api.OcrPipeline.run", return_value=FAKE), \
+         caplog.at_level(logging.INFO, logger="ocrraspi"):
+        c = _client(cfg)
+        first = c.post("/ocr", files={"file": ("a.png", _png(), "image/png")})
+        assert first.status_code == 200
+        second = c.post("/ocr", files={"file": ("a.png", _png(), "image/png")})
+        assert second.status_code == 429
+        body = second.json()
+        assert body["error"]["code"] == "rate_limited"
+        assert body["request_id"]
+        assert second.headers["Retry-After"] == "60"
+        assert second.headers["X-Request-ID"] == body["request_id"]
+        assert c.get("/health").status_code == 200
+        metrics = c.get("/metrics")
+        assert 'ocr_rate_limited_total{client_ip="testclient"} 1' in metrics.text
+        assert 'http_requests_total{method="POST",status="429"} 1' in metrics.text
+        assert "testclient" in caplog.text
+        assert body["request_id"] in caplog.text
+
+
+def test_rate_limit_applies_to_async_jobs():
+    cfg = Config(rate_limit_enabled=True, rate_limit_ocr_per_minute=1,
+                 rate_limit_ocr_per_hour=10)
+    with patch("ocr_service.api.tesseract_available", return_value=True), \
+         patch("ocr_service.api.OcrPipeline.run", return_value=FAKE):
+        c = _client(cfg)
+        first = c.post("/ocr?async=true",
+                       files={"file": ("a.png", _png(), "image/png")})
+        assert first.status_code == 202
+        second = c.post("/ocr?async=true",
+                        files={"file": ("a.png", _png(), "image/png")})
+        assert second.status_code == 429
 
 
 def test_async_job_flow():

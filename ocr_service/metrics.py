@@ -17,6 +17,7 @@ class Metrics:
         self._latency_sum = 0.0
         self._latency_buckets = [0] * (len(LATENCY_BUCKETS_MS) + 1)
         self._jobs: Dict[str, int] = {}
+        self._rate_limited: Dict[str, int] = {}
         self._detector_available = 0
 
     # -- recorders ----------------------------------------------------------
@@ -43,6 +44,11 @@ class Metrics:
     def inc_job(self, status: str) -> None:
         with self._lock:
             self._jobs[status] = self._jobs.get(status, 0) + 1
+
+    def inc_rate_limited(self, client_ip: str) -> None:
+        with self._lock:
+            self._rate_limited[client_ip] = \
+                self._rate_limited.get(client_ip, 0) + 1
 
     def set_detector_available(self, value: int) -> None:
         self._detector_available = 1 if value else 0
@@ -73,6 +79,13 @@ class Metrics:
             lines.append("# TYPE ocr_jobs_total counter")
             for status, count in sorted(self._jobs.items()):
                 lines.append(f'ocr_jobs_total{{status="{status}"}} {count}')
+            lines.append("# HELP ocr_rate_limited_total OCR requests rejected by rate limiting.")
+            lines.append("# TYPE ocr_rate_limited_total counter")
+            for client_ip, count in sorted(self._rate_limited.items()):
+                escaped_ip = client_ip.replace("\\", "\\\\").replace(
+                    '"', '\\"').replace("\n", "\\n")
+                lines.append(f'ocr_rate_limited_total{{client_ip="{escaped_ip}"}} '
+                             f'{count}')
             lines.append("# HELP ocr_detector_available 1 if the active detector backend is available.")
             lines.append("# TYPE ocr_detector_available gauge")
             lines.append(f"ocr_detector_available {self._detector_available}")

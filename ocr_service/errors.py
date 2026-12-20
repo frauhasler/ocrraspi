@@ -34,6 +34,11 @@ class TooLargeError(OcrError):
     status = 413
 
 
+class RateLimitedError(OcrError):
+    code = "rate_limited"
+    status = 429
+
+
 class OcrFailedError(OcrError):
     code = "ocr_failed"
     status = 500

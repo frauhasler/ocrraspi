@@ -12,6 +12,9 @@ def test_defaults():
     assert cfg.accelerator == "auto"
     assert cfg.models["edgetpu"] == "models/dbnet_int8_edgetpu.tflite"
     assert cfg.max_upload_bytes == 25 * 1024 * 1024
+    assert cfg.rate_limit_enabled is False
+    assert cfg.rate_limit_ocr_per_minute == 10
+    assert cfg.rate_limit_ocr_per_hour == 100
 
 
 def test_yaml_overrides(tmp_path):
@@ -54,6 +57,8 @@ def test_env_beats_yaml(tmp_path, monkeypatch):
     {"port": 0},
     {"port": 70000},
     {"max_upload_mb": -1},
+    {"rate_limit_ocr_per_minute": 0},
+    {"rate_limit_ocr_per_hour": -1},
     {"pdf_scale": 0},
     {"log_level": "LOUD"},
     {"languages": ""},
