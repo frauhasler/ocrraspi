@@ -91,6 +91,17 @@ def test_edgetpu_contract_with_fake_runtime(fake_tflite, tmp_path):
     assert regions[0].source == "detector"
 
 
+def test_edgetpu_model_from_config(fake_tflite, tmp_path):
+    from ocr_service.detection.edgetpu import EdgeTpuDetector
+    model = tmp_path / "m.tflite"
+    model.write_bytes(b"fake-model")
+    cfg = Config()
+    cfg.models["edgetpu"] = str(model)
+    det = EdgeTpuDetector(cfg)
+    assert det.available() is True
+    assert det.model_path == str(model)
+
+
 def test_edgetpu_unavailable_without_runtime(tmp_path):
     # real environment has no tflite_runtime on CI; construct directly
     from ocr_service.detection.edgetpu import EdgeTpuDetector

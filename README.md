@@ -207,6 +207,17 @@ int8, fully quantized, compiled with `edgetpu_compiler`) at
 `models/dbnet_int8_edgetpu.tflite`. Without it the service runs in fallback
 mode (full-page Tesseract), which works but is slower.
 
+**Model configuration migration (v0.5.0):** the legacy top-level `model_path`
+key and `OCRRASPI_MODEL_PATH` environment variable are removed and rejected at
+startup. Move the value to the appropriate backend entry instead:
+
+```yaml
+models:
+  edgetpu: "models/dbnet_int8_edgetpu.tflite"
+  # xdna2: "models/dbnet_xdna2.onnx"
+  # vulkan: "models/dbnet_ncnn.param"
+```
+
 ## Running locally / Development
 
 The service is an installable package (issue #24):

@@ -10,7 +10,6 @@ def test_registry_contains_all_backends():
 
 def test_auto_falls_back_to_cpu():
     cfg = Config()
-    cfg.model_path = "models/does-not-exist.tflite"
     cfg.models = {"edgetpu": "models/does-not-exist.tflite"}
     det = create_detector(cfg)
     assert det.name == "cpu"
@@ -24,7 +23,6 @@ def test_explicit_cpu_choice():
 
 def test_probe_backends_never_raises_and_reports_all():
     cfg = Config()
-    cfg.model_path = "models/does-not-exist.tflite"
     cfg.models = {"edgetpu": "models/does-not-exist.tflite"}
     report = probe_backends(cfg)
     names = {r["name"] for r in report}
@@ -47,6 +45,5 @@ def test_unknown_backend_falls_back():
     # the registry guard itself stays covered for non-Config callers
     from types import SimpleNamespace
     det = create_detector(SimpleNamespace(
-        accelerator="does-not-exist", models={},
-        model_path="none", detector_input_size=736))
+        accelerator="does-not-exist", models={}, detector_input_size=736))
     assert det.name == "cpu"
