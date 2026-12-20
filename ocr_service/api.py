@@ -12,11 +12,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ocr_service import output as out
 from ocr_service.config import Config, load_config, setup_logging
-from ocr_service.errors import (OcrError, OcrFailedError, TooLargeError,
-                                 UnsupportedFileError)
+from ocr_service.errors import (OcrError, OcrFailedError, RateLimitedError,
+                                 TooLargeError, UnsupportedFileError)
 from ocr_service.jobs import DONE, JobStore
 from ocr_service.metrics import Metrics
 from ocr_service.pipeline import OcrPipeline, PDF_EXT, SUPPORTED_IMAGE_EXT
+from ocr_service.rate_limit import RateLimiter
 from ocr_service.recognizer import tesseract_available
 
 logger = logging.getLogger("ocrraspi")
@@ -36,6 +37,9 @@ def create_app(cfg: Optional[Config] = None) -> FastAPI:
     limiter = anyio.CapacityLimiter(cfg.max_workers)
     jobs = JobStore()
     metrics = Metrics()
+    rate_limiter = RateLimiter(cfg.rate_limit_ocr_per_minute,
+                               cfg.rate_limit_ocr_per_hour) \
+        if cfg.rate_limit_enabled else None
     metrics.set_detector_available(1 if pipeline.detector.available() else 0)
 
     def _request_id(request: Request) -> str:
@@ -46,6 +50,20 @@ def create_app(cfg: Optional[Config] = None) -> FastAPI:
     async def observability(request: Request, call_next):
         request.state.request_id = (
             request.headers.get("X-Request-ID") or uuid.uuid4().hex)
+        if (rate_limiter is not None and request.method == "POST"
+                and request.url.path == "/ocr"):
+            client_ip = request.client.host if request.client else "unknown"
+            retry_after = rate_limiter.check(client_ip)
+            if retry_after is not None:
+                exc = RateLimitedError("OCR rate limit exceeded")
+                metrics.inc_request(request.method, exc.status)
+                metrics.inc_rate_limited(client_ip)
+                logger.info("rate limit exceeded: client=%s retry_after=%d [req %s]",
+                            client_ip, retry_after, request.state.request_id)
+                return JSONResponse(
+                    exc.body(request.state.request_id), status_code=exc.status,
+                    headers={"Retry-After": str(retry_after),
+                             "X-Request-ID": request.state.request_id})
         # reject oversized uploads before reading the body (issue #23)
         content_length = request.headers.get("content-length")
         if (request.url.path == "/ocr" and content_length

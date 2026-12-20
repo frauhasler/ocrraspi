@@ -157,6 +157,9 @@ curl http://<pi>:8000/metrics
 | models | {edgetpu: ...} | per-backend model paths |
 | detector_input_size | 736 | fallback input size; real shape is read from the model |
 | max_workers | 2 | concurrent OCR worker threads (issue #20) |
+| rate_limit_enabled | false | enable per-client-IP limits on `POST /ocr` (issue #44) |
+| rate_limit_ocr_per_minute | 10 | token-bucket capacity and refill rate per minute |
+| rate_limit_ocr_per_hour | 100 | token-bucket capacity and refill rate per hour |
 | preprocess | false | auto-rotate (tesseract OSD) + deskew before OCR (issue #21) |
 | preprocess_denoise | false | additionally denoise + CLAHE contrast (slow, for photos) |
 | tls_enabled | false | serve HTTPS on tls_port from the PKCS#12 keystore (issue #41) |
@@ -165,6 +168,15 @@ curl http://<pi>:8000/metrics
 | tls_keystore_password | (empty) | keystore password; env override OCRRASPI_TLS_KEYSTORE_PASSWORD, never logged |
 | tls_min_version | TLSv1.2 | TLSv1.2 \| TLSv1.3 (issue #41) |
 | tls_only | false | true: disable the plain HTTP listener (needs tls_enabled) |
+
+**Rate limiting (issue #44):** with `rate_limit_enabled: true`, synchronous and
+asynchronous `POST /ocr` requests are limited per direct client IP using
+in-memory token buckets. Exceeding either limit returns 429 with a JSON error
+and a `Retry-After` header; `/health` and the other endpoints are not limited.
+Rejected requests are counted in `ocr_rate_limited_total{client_ip="..."}`.
+State is local to one process and is not shared between replicas. Forwarding
+headers are not trusted; behind a reverse proxy, the proxy's IP is the limited
+client.
 
 **Preprocessing (issue #21):** with `preprocess: true` each page is auto-rotated
 (Tesseract OSD, only when orientation confidence is high) and deskewed
