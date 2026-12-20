@@ -51,7 +51,8 @@ def test_main_runs_uvicron_with_config(tmp_path, monkeypatch):
     p = tmp_path / "c.yaml"
     p.write_text("port: 9101\n", encoding="utf-8")
     # keep the app cheap: no model, cpu detector fallback
-    monkeypatch.setenv("OCRRASPI_MODEL_PATH", "models/does-not-exist.tflite")
+    monkeypatch.setenv("OCRRASPI_MODELS",
+                       '{"edgetpu": "models/does-not-exist.tflite"}')
     captured = {}
 
     def fake_run(app, host=None, port=None, log_level=None):

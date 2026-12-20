@@ -39,7 +39,7 @@ class Xdna2Detector(BaseDetector):
         resolved = model_path
         if resolved is None and config is not None:
             models = getattr(config, "models", None) or {}
-            resolved = models.get("xdna2") or getattr(config, "model_path", None)
+            resolved = models.get("xdna2")
         super().__init__(config, resolved)
         self.input_size = input_size or getattr(config, "detector_input_size", 736)
         self._session = None

@@ -1,5 +1,6 @@
 """Config loading & validation tests (issue #19)."""
 import pytest
+from pydantic import ValidationError
 
 from ocr_service.config import Config, load_config
 
@@ -15,6 +16,7 @@ def test_defaults():
     assert cfg.rate_limit_enabled is False
     assert cfg.rate_limit_ocr_per_minute == 10
     assert cfg.rate_limit_ocr_per_hour == 100
+    assert not hasattr(cfg, "model_path")
 
 
 def test_yaml_overrides(tmp_path):
@@ -73,3 +75,21 @@ def test_invalid_values_fail_fast(bad):
 def test_missing_yaml_file_uses_defaults(tmp_path):
     cfg = load_config(str(tmp_path / "nope.yaml"))
     assert cfg.port == 8000
+
+
+def test_legacy_model_path_constructor_is_rejected():
+    with pytest.raises(ValidationError, match="models.edgetpu"):
+        Config(model_path="legacy.tflite")
+
+
+def test_legacy_model_path_yaml_is_rejected(tmp_path):
+    p = tmp_path / "config.yaml"
+    p.write_text("model_path: legacy.tflite\n", encoding="utf-8")
+    with pytest.raises(ValidationError, match="models.edgetpu"):
+        load_config(str(p))
+
+
+def test_legacy_model_path_env_is_rejected(monkeypatch):
+    monkeypatch.setenv("OCRRASPI_MODEL_PATH", "legacy.tflite")
+    with pytest.raises(ValidationError, match="models.edgetpu"):
+        Config()

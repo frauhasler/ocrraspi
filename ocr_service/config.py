@@ -6,11 +6,12 @@ pydantic-settings. Invalid values fail fast at startup with a clear
 ValidationError instead of being silently coerced.
 """
 import logging
+import os
 from pathlib import Path
 from typing import Dict, Literal
 
 import yaml
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_CONFIG_PATH = "config.yaml"
@@ -55,7 +56,6 @@ class Config(BaseSettings):
     rate_limit_ocr_per_hour: int = Field(100, gt=0)
     accelerator: Literal["auto", "edgetpu", "xdna2", "vulkan", "cpu"] = "auto"
     models: Dict[str, str] = Field(default_factory=lambda: dict(DEFAULT_MODELS))
-    model_path: str = "models/dbnet_int8_edgetpu.tflite"  # legacy: edgetpu model
     detector_input_size: int = Field(736, gt=0)
     preprocess: bool = False         # auto-rotate (OSD) + deskew before OCR (issue #21)
     preprocess_denoise: bool = False  # additionally denoise + CLAHE (slow, for photos)
@@ -67,6 +67,16 @@ class Config(BaseSettings):
     tls_min_version: str = "TLSv1.2"  # TLSv1.2 | TLSv1.3
     tls_only: bool = False  # true: disable the plain HTTP listener
     log_level: str = "INFO"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_legacy_model_path(cls, data):
+        if ((isinstance(data, dict) and "model_path" in data)
+                or "OCRRASPI_MODEL_PATH" in os.environ):
+            raise ValueError(
+                "model_path was removed in v0.5.0; use models.<backend> "
+                "(for example models.edgetpu) instead")
+        return data
 
     @field_validator("languages")
     @classmethod

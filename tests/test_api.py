@@ -16,7 +16,6 @@ from ocr_service.config import Config
 
 def _client(cfg=None):
     cfg = cfg or Config()
-    cfg.model_path = "models/does-not-exist.tflite"
     cfg.models = {"edgetpu": "models/does-not-exist.tflite"}
     app = create_app(cfg)
     return TestClient(app)
@@ -157,7 +156,6 @@ def test_request_id_generated_and_echoed():
 def test_413_too_large():
     cfg = Config()
     cfg.max_upload_mb = 1
-    cfg.model_path = "models/does-not-exist.tflite"
     cfg.models = {"edgetpu": "models/does-not-exist.tflite"}
     with patch("ocr_service.api.tesseract_available", return_value=True):
         c = _client(cfg)
@@ -218,7 +216,6 @@ def live_server(monkeypatch):
     monkeypatch.setattr("ocr_service.pipeline.OcrPipeline.run", slow_run)
 
     cfg = Config()
-    cfg.model_path = "models/does-not-exist.tflite"
     cfg.models = {"edgetpu": "models/does-not-exist.tflite"}
     port_holder = {"port": _free_port()}
     server = uvicorn.Server(uvicorn.Config(build(cfg), host="127.0.0.1",

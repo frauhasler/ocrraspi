@@ -26,7 +26,7 @@ logger = logging.getLogger("ocrraspi")
 def create_app(cfg: Optional[Config] = None) -> FastAPI:
     cfg = cfg or load_config()
     setup_logging(cfg)
-    app = FastAPI(title="ocrraspi", version="0.4.0",
+    app = FastAPI(title="ocrraspi", version="0.5.0",
                   description="OCR service for Raspberry Pi and friends "
                               "(Edge TPU / XDNA2 / Vulkan detection backends)")
     pipeline = OcrPipeline(cfg)
